@@ -1,0 +1,142 @@
+generator client {
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  moduleFormat    = "esm"
+  previewFeatures = ["partialIndexes"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum DriveItemKind {
+  FILE
+  FOLDER
+}
+
+enum OneTimeCodePurpose {
+  PASSWORD_RESET
+  ACCOUNT_DELETION
+}
+
+enum OneTimeCodeStatus {
+  PENDING
+  CONSUMED
+  REVOKED
+  EXPIRED
+}
+
+enum UploadReservationStatus {
+  ACTIVE
+  STREAMING
+  STAGED
+  COMPLETED
+  CANCELLED
+  EXPIRED
+  FAILED
+}
+
+model User {
+  id                 String              @id @default(uuid()) @db.Uuid
+  email              String              @unique @db.VarChar(320)
+  passwordHash       String?             @db.VarChar(255)
+  googleSubject      String?             @unique
+  createdAt          DateTime            @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime            @updatedAt @db.Timestamptz(6)
+  driveItems         DriveItem[]
+  oneTimeCodes       OneTimeCode[]
+  uploadReservations UploadReservation[]
+
+  @@map("User")
+}
+
+model DriveItem {
+  id                 String              @id @default(uuid()) @db.Uuid
+  ownerId            String              @db.Uuid
+  parentId           String?             @db.Uuid
+  name               String              @db.VarChar(255)
+  nameKey            String              @db.VarChar(255)
+  kind               DriveItemKind
+  createdAt          DateTime            @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime            @updatedAt @db.Timestamptz(6)
+  trashedAt          DateTime?           @db.Timestamptz(6)
+  isFavorite         Boolean             @default(false)
+  isPinned           Boolean             @default(false)
+  owner              User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  parent             DriveItem?          @relation("DriveItemTree", fields: [ownerId, parentId], references: [ownerId, id], onDelete: Cascade)
+  children           DriveItem[]         @relation("DriveItemTree")
+  content            FileContent?
+  uploadDestinations UploadReservation[] @relation("UploadDestination")
+  uploadReplacements UploadReservation[] @relation("UploadReplacement")
+
+  @@unique([ownerId, id], map: "DriveItem_ownerId_id_key")
+  @@unique([ownerId, nameKey], where: raw("\"parentId\" IS NULL AND \"trashedAt\" IS NULL"), map: "DriveItem_active_root_name_key")
+  @@unique([ownerId, parentId, nameKey], where: raw("\"parentId\" IS NOT NULL AND \"trashedAt\" IS NULL"), map: "DriveItem_active_child_name_key")
+  @@index([ownerId, parentId], map: "DriveItem_ownerId_parentId_idx")
+  @@index([ownerId, updatedAt], map: "DriveItem_ownerId_updatedAt_idx")
+  @@index([ownerId, trashedAt], map: "DriveItem_ownerId_trashedAt_idx")
+  @@map("DriveItem")
+}
+
+model FileContent {
+  itemId    String    @id @db.Uuid
+  mimeType  String    @db.VarChar(255)
+  objectKey String    @unique @db.VarChar(1024)
+  sizeBytes BigInt
+  item      DriveItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@map("FileContent")
+}
+
+model OneTimeCode {
+  id             String             @id @default(uuid()) @db.Uuid
+  userId         String             @db.Uuid
+  purpose        OneTimeCodePurpose
+  codeHash       String             @db.Char(64)
+  createdAt      DateTime           @default(now()) @db.Timestamptz(6)
+  expiresAt      DateTime           @db.Timestamptz(6)
+  consumedAt     DateTime?          @db.Timestamptz(6)
+  status         OneTimeCodeStatus  @default(PENDING)
+  failedAttempts Int                @default(0)
+  user           User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, purpose], where: raw("\"status\" = 'PENDING'"), map: "OneTimeCode_one_pending_per_purpose_key")
+  @@index([userId, purpose, expiresAt], map: "OneTimeCode_userId_purpose_expiresAt_idx")
+  @@map("OneTimeCode")
+}
+
+model UploadReservation {
+  id               String                  @id @default(uuid()) @db.Uuid
+  userId           String                  @db.Uuid
+  parentId         String                  @db.Uuid
+  replaceItemId    String?                 @db.Uuid
+  fileName         String                  @db.VarChar(255)
+  nameKey          String                  @db.VarChar(255)
+  declaredMimeType String?                 @db.VarChar(255)
+  reservedBytes    BigInt
+  stagingObjectKey String                  @unique @db.VarChar(1024)
+  uploadTokenHash  String                  @unique @db.Char(64)
+  status           UploadReservationStatus @default(ACTIVE)
+  createdAt        DateTime                @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime                @updatedAt @db.Timestamptz(6)
+  expiresAt        DateTime                @db.Timestamptz(6)
+  actualBytes      BigInt?
+  completedAt      DateTime?               @db.Timestamptz(6)
+  user             User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  destination      DriveItem               @relation("UploadDestination", fields: [userId, parentId], references: [ownerId, id], onDelete: Cascade)
+  replacement      DriveItem?              @relation("UploadReplacement", fields: [userId, replaceItemId], references: [ownerId, id], onDelete: Cascade)
+
+  @@unique([replaceItemId], where: raw("\"replaceItemId\" IS NOT NULL AND \"status\" IN ('ACTIVE', 'STREAMING', 'STAGED')"), map: "UploadReservation_one_live_replacement_key")
+  @@index([userId, status, expiresAt], map: "UploadReservation_user_status_expiresAt_idx")
+  @@index([status, expiresAt], map: "UploadReservation_status_expiresAt_idx")
+  @@map("UploadReservation")
+}
+
+model Session {
+  sid    String   @id @db.VarChar(255)
+  sess   Json     @db.Json
+  expire DateTime @db.Timestamp(6)
+
+  @@index([expire], map: "session_expire_idx")
+  @@map("session")
+}
