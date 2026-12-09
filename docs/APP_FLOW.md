@@ -11,7 +11,7 @@ This map summarizes the current destinations and major transitions; it is not a 
 Signed out
   ├── Register ── successful account creation ──> My Files
   ├── Sign in (email/password or Google) ───────> My Files
-  └── Forgot password ── OTP + new password ───> Sign in
+  └── Forgot password ── request + enter code ──> Set new password ──> My Files
 
 Signed in
   ├── My Files
@@ -20,6 +20,7 @@ Signed in
   │   └── Regular folders ── nested folder contents
   ├── Recent
   ├── Favorites
+  ├── Appearance preference (profile menu)
   ├── Trash
   └── Account
       ├── Change password
@@ -31,7 +32,7 @@ The type views are fixed virtual views, not real folders. Each gathers matching 
 
 On mobile, My Files and Favorites are in the bottom navigation bar; Recent and Trash are in the navigation drawer, which also shows a storage-usage meter. On desktop, the sidebar contains My Files, Recent, Favorites, and Trash, with the storage-usage meter at the bottom. Account actions are opened from the top-bar avatar on both layouts.
 
-My Files presents the type view grid above the user's regular folders. Each new account starts with one real folder named My Folder, which provides an upload destination. Users upload into a selected folder rather than directly into a type view or the top-level My Files area. Pinned folders, when used, appear at the top of the regular folder list; pinning does not add a separate destination.
+My Files presents the type view grid above the user's regular folders. Each new account starts with one real folder named My Folder, which provides an upload destination. Users can create folders at the My Files root or open a folder to create a subfolder. Uploads target a selected folder rather than a type view or the top-level My Files area. Pinned folders, when used, appear at the top of the regular folder list; pinning does not add a separate destination.
 
 ## 3. Main journeys
 Describe the main user goals and important alternate paths. Use the same format for each journey, omitting fields that genuinely do not apply.
@@ -41,14 +42,14 @@ Describe the main user goals and important alternate paths. Use the same format 
 - **Entry point:** Sign-in, registration, or Account
 - **Preconditions / access:** Sign-in and registration begin while signed out. Password reset and password change are available to email-and-password accounts; account actions require a signed-in user.
 - **Steps:**
-  1. The visitor registers with email and password or signs in with email and password or Google. A new Google identity can create an account only when its verified email is not already in use.
+  1. The visitor registers with email and password plus a matching password confirmation, or signs in with email and password or Google. A new Google identity can create an account only when its verified email is not already in use.
   2. On registration, CloudBox creates the account and its My Folder starter folder. On successful authentication, CloudBox opens My Files.
-  3. A user who forgot their password requests a one-time code, sets a new password, and returns to sign-in.
-  4. From Account Settings, a signed-in email-and-password user can change their password after confirming the current password, or link Google after confirming the current password and completing Google authorization. Linking preserves the CloudBox account email and does not merge accounts based on a matching email.
+  3. A user who forgot their password enters an email and requests a recovery code. CloudBox shows the same confirmation whether or not that address can use password sign-in. The same page then offers a six-digit code field beneath the prefilled email; after entering the code, the user continues to a separate page to enter and confirm a new password. On success, CloudBox signs the user in and opens My Files.
+  4. From the profile menu, a signed-in user can choose light or dark appearance; CloudBox saves the choice to the account and restores it on other browsers and devices. From Account Settings, a signed-in user can change their password after confirming the current password, or link Google by completing Google authorization. Account Settings shows the verified email for the connected Google identity. Linking preserves the CloudBox account email and does not merge accounts based on a matching email.
   5. A signed-in user can sign out or begin account deletion; deletion requires confirmation and a one-time email code before CloudBox removes the account and associated content.
-- **Success outcome:** The user reaches their private CloudBox space, completes an account action, or returns to the signed-out experience after sign-out or account deletion.
-- **Failure and recovery:** Invalid credentials, registration validation errors, Google cancellation/provider errors, a Google identity already linked to another account, or OTP errors are shown with a way to retry or return to Account Settings or sign-in. If a Google identity's verified email already belongs to an email-and-password account, the user signs in with that account and links Google from Account Settings. Password-reset requests do not reveal whether an email is registered, including when email delivery fails. Failed account deletion does not claim success or sign the user out.
-- **Related requirements:** F-01, F-24, F-25, F-26, F-27, F-29
+- **Success outcome:** The user reaches their private CloudBox space, completes an account action, or returns to the signed-out experience after sign-out or account deletion. A successful password reset also signs the user in and opens My Files.
+- **Failure and recovery:** Invalid credentials, registration validation errors (including a password confirmation mismatch), Google cancellation/provider errors, a Google identity already linked to another account, or OTP errors are shown with a way to retry or return to Account Settings or sign-in. If a Google identity's verified email already belongs to an email-and-password account, the user signs in with that account and links Google from Account Settings. Password-reset requests do not reveal whether an email is registered, including when email delivery fails. An invalid, expired, or exhausted reset code cannot authorize a password change. Failed account deletion does not claim success or sign the user out.
+- **Related requirements:** F-01, F-24, F-25, F-26, F-27, F-29, F-30
 
 ### J-02 — Store and organize files
 - **Actor / role:** Signed-in user
@@ -124,7 +125,7 @@ Document states that materially affect the user experience or recovery. Presenta
 - **Upload results:** Keep each file's success, failure, or cancelled state visible in the upload panel. Preserve successful uploads; provide retry for failed files and cancellation for pending or active uploads. A cancellation racing with completion takes effect only if its state transition wins before completion commits.
 
 ## 6. Flow rules
-- Successful registration and sign-in lead to My Files. Password reset ends at sign-in; it does not sign the user in automatically.
+- Successful registration, sign-in, and password reset lead to My Files. Registration requires matching password and confirmation values; password confirmation is not sent to the API.
 - My Files is the signed-in landing destination. Its type views are above the regular folder list. Pinned folders appear first within the regular folder list.
 - Recent is a separate signed-in destination listing files uploaded or modified recently; it does not change their original folder locations.
 - Type views and format tabs filter the same underlying files; they do not change storage location. File actions apply to the original item and its original folder relationship unless the action explicitly moves or trashes it.

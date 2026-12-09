@@ -8,11 +8,11 @@
 - Implement tasks in dependency order; follow the listed order when dependencies do not require another sequence.
 - Before coding, review the relevant requirements and design documents under `docs/`, along with applicable repository instructions.
 - If implementation changes a requirement, data model, architecture decision, or other documented behavior, update the relevant source document.
-- Current state: M1 (foundation and project setup) is complete. Project planning, design, local setup, Prisma schema/migrations, account initialization, and development/test database workflows are verified. The initial baseline commit is `2b800a4` on `main`. M2–M5 have not started.
+- Current state: M1 and M2 are complete. The M2 integration suite and responsive browser checks have passed.
 
-The plan spans eight weeks (two months), including planning and implementation. Milestone week ranges are estimates; adjust scope if the work no longer fits.
+The plan spans five-six weeks, including planning and implementation. Milestone week ranges are estimates; adjust scope if the work no longer fits.
 
-## M1 — Project foundation is ready (Weeks 1–4)
+## M1 — Project foundation is ready (Weeks 1)
 
 ### Task 1.1 — Project planning and requirements
 
@@ -64,94 +64,116 @@ The plan spans eight weeks (two months), including planning and implementation. 
 - [x] Configure a separate test database and document its reset approach.
 - [x] Verify migrations can initialize a clean database and seed data does not leak into production.
 
-## M2 — Users can sign in and manage folders (Weeks 4–6)
+## M2 — Users can sign in and manage folders (Weeks 2)
 
 ### Task 2.1 — Build registration and sign-in screens
 
-- [ ] Build email/password registration and sign-in forms.
-- [ ] Add client-side feedback for required fields and invalid input.
-- [ ] Show safe error and loading states without losing entered form data unnecessarily.
+- [x] Build email/password registration and sign-in forms.
+- [x] Require matching password confirmation during registration.
+- [x] Add client-side feedback for required fields and invalid input.
+- [x] Show safe error and loading states without losing entered form data unnecessarily.
 
 ### Task 2.2 — Implement email/password authentication
 
-- [ ] Implement registration, sign-in, session lookup, and sign-out API operations.
-- [ ] Hash passwords with Argon2id; never store or log plaintext passwords.
-- [ ] Create and invalidate PostgreSQL-backed server-side sessions.
-- [ ] Allow multiple active sessions per account; verify sign-out invalidates only the current session and account deletion invalidates all sessions.
-- [ ] Return safe errors for invalid credentials and duplicate account registration.
+- [x] Implement registration, sign-in, session lookup, and sign-out API operations.
+- [x] Hash passwords with Argon2id; never store or log plaintext passwords.
+- [x] Create and invalidate PostgreSQL-backed server-side sessions.
+- [x] Allow multiple active sessions per account; verify sign-out invalidates only the current session and account deletion invalidates all sessions.
+- [x] Return safe errors for invalid credentials and duplicate account registration.
 
 ### Task 2.3 — Protect signed-in routes and account data
 
-- [ ] Add server middleware to identify the account from its session.
-- [ ] Implement `GET /api/auth/csrf` and verify its session-bound token on all browser state-changing requests, including registration, sign-in, sign-out, password operations, and protected writes.
-- [ ] Require authentication for protected endpoints and scope item access to the session owner.
-- [ ] Configure the Pages Function to proxy only `/api/*` to a fixed Cloud Run origin, preserve session-cookie headers, and bypass static assets. Keep the OAuth callback under the proxied path, use protected same-site HTTP-only cookies and CSRF protection.
-- [ ] Verify a client-supplied ID cannot grant access to another user's data.
+- [x] Add server middleware to identify the account from its session.
+- [x] Implement `GET /api/auth/csrf` and verify its session-bound token on all browser state-changing requests, including registration, sign-in, sign-out, password operations, and protected writes.
+- [x] Require authentication for protected endpoints and scope item access to the session owner.
+- [x] Configure the Pages Function to proxy only `/api/*` to a fixed Cloud Run origin, preserve session-cookie headers, and bypass static assets. Keep the OAuth callback under the proxied path, use protected same-site HTTP-only cookies and CSRF protection.
+- [x] Verify a client-supplied ID cannot grant access to another user's data.
 
 ### Task 2.4 — Configure Google OAuth for local development
 
-- [ ] Create a Google OAuth client for local development and register its callback URL; route the deployed callback through the Pages `/api/*` proxy.
-- [ ] Add required local environment variable names to `.env.example` without real values.
-- [ ] Document how the developer configures local credentials outside the repository.
+- [x] Create a Google OAuth client for local development and register its callback URL; route the deployed callback through the Pages `/api/*` proxy (developer confirmed local Google sign-in works).
+- [x] Add required local environment variable names to `.env.example` without real values.
+- [x] Document how the developer configures local credentials outside the repository.
 
 ### Task 2.5 — Implement Google sign-in and account linking behavior
 
-- [ ] Implement the authorization and callback flow using a maintained OAuth library.
-- [ ] Sign in an account with an already-linked Google identity.
-- [ ] From Account Settings, let a signed-in email-and-password user confirm their current password and start Google linking.
-- [ ] Bind one-time OAuth state to the initiating session, account, and link purpose; attach the verified Google subject only to that account.
-- [ ] Reject a Google subject already linked to another account without changing either account; never link based on email match alone.
-- [ ] Handle cancellation and provider errors safely and return the user to Account Settings with a recoverable outcome.
+- [x] Implement the authorization and callback flow using a maintained OAuth library.
+- [x] Sign in an account with an already-linked Google identity.
+- [x] From Account Settings, let a signed-in user start Google linking without re-entering their password.
+- [x] Bind one-time OAuth state to the initiating session, account, and link purpose; attach the verified Google subject and email only to that account and display the connected email.
+- [x] Reject a Google subject already linked to another account without changing either account; never link based on email match alone.
+- [x] Handle cancellation and provider errors safely and return the user to Account Settings with a recoverable outcome.
 
 ### Task 2.6 — Send and verify password-reset codes
 
-- [ ] Configure local Brevo credentials outside source control.
-- [ ] Send password-reset OTPs to eligible registered accounts.
-- [ ] Store OTPs safely with expiry and single-use state; rate-limit requests and verification.
-- [ ] Return the same public response whether or not an email is registered.
+- [x] Configure local Brevo credentials outside source control and verify code delivery (confirmed by the developer).
+- [x] Send password-reset OTPs to eligible registered accounts.
+- [x] Store OTPs safely with expiry and single-use state; rate-limit requests and verification.
+- [x] Return the same public response whether or not an email is registered.
+- [x] Use a six-digit code field beneath the prefilled email on the same recovery page; keep the response identical for all submitted addresses.
+- [x] Create a short-lived, one-time reset authorization in the server-side session after code verification; do not put credentials in the URL.
 
 ### Task 2.7 — Complete password reset and password change
 
-- [ ] Verify a valid, unexpired, unused reset code before saving a new password.
-- [ ] Hash the replacement password and invalidate the used OTP.
-- [ ] Let a signed-in user change a password by verifying the current password, without OTP.
-- [ ] Show clear success and recoverable failure states.
+- [x] Use a separate new-password page with matching confirmation after code verification.
+- [x] Require the session-bound reset authorization, then atomically update the password and consume the code/authorization.
+- [x] Rotate the session into an authenticated session after reset and open My Files.
+- [x] Let a signed-in user change a password by verifying the current password, without OTP.
+- [x] Show clear success and recoverable failure states.
 
 ### Task 2.8 — Delete an account with email verification
 
-- [ ] Send an account-deletion OTP to the registered email through Brevo.
-- [ ] Require a valid, unexpired OTP before deleting the account and all associated data.
-- [ ] Invalidate sessions and clear the browser cookie after successful deletion.
-- [ ] Confirm deletion failures do not claim success or leave the user in a misleading signed-in state.
+- [x] Send an account-deletion OTP to the registered email through Brevo.
+- [x] Require a valid, unexpired OTP before deleting the account and all associated data.
+- [x] Invalidate sessions and clear the browser cookie after successful deletion.
+- [x] Confirm deletion failures do not claim success or leave the user in a misleading signed-in state.
 
 ### Task 2.9 — Build the signed-in app shell
 
-- [ ] Apply the reviewed designs as client screens and flows are implemented across the client tasks; keep visual guidance in DESIGN.md and user journeys in APP_FLOW.md.
-- [ ] Build the main responsive layout and navigation from the approved design.
-- [ ] Load the current session and return signed-out users to authentication.
-- [ ] Add shell-level loading, empty, and error handling.
+- [x] Apply the reviewed designs as client screens and flows are implemented across the client tasks; keep visual guidance in DESIGN.md and user journeys in APP_FLOW.md.
+- [x] Build the main responsive layout and navigation from the approved design.
+- [x] Load the current session and return signed-out users to authentication.
+- [x] Add shell-level loading, empty, and error handling.
 
 ### Task 2.10 — Design the first API endpoint
 
-- [ ] Co-design `POST /api/folders` with guidance: request, response, validation, authorization, data changes, and failure cases.
-- [ ] Trace it through Express route, controller, service, Prisma, and response.
-- [ ] Add its detailed contract to API.md and tests for success, invalid input, name conflict, CSRF rejection, and cross-account access.
+- [x] Co-design `POST /api/folders` with guidance: request, response, validation, authorization, data changes, and failure cases.
+- [x] Trace it through Express route, controller, service, Prisma, and response.
+- [x] Add its detailed contract to API.md and tests for success, invalid input, name conflict, CSRF rejection, and cross-account access.
 
 ### Task 2.11 — Create folders and navigate the hierarchy
 
-- [ ] Implement folder creation beneath an owned folder.
-- [ ] Build folder listings and nested-folder navigation.
-- [ ] Handle empty folders and inaccessible or missing folders.
-- [ ] Preserve file and folder hierarchy when browsing.
+- [x] Implement folder creation at the account root and beneath an owned folder.
+- [x] Build folder listings and nested-folder navigation.
+- [x] Handle empty folders and inaccessible or missing folders.
+- [x] Preserve file and folder hierarchy when browsing.
 
 ### Task 2.12 — Rename and move folders
 
-- [ ] Implement folder rename with name-conflict feedback that lets the user retry.
-- [ ] Implement moving a folder to another owned destination.
-- [ ] Reject moving a folder into itself or one of its descendants.
-- [ ] Preserve the folder's contents and parent relationships after a successful move.
+- [x] Implement folder rename with name-conflict feedback that lets the user retry.
+- [x] Implement moving a folder to another owned destination.
+- [x] Reject moving a folder into itself or one of its descendants.
+- [x] Preserve the folder's contents and parent relationships after a successful move.
 
-## M3 — Files can be stored, managed, and recovered (Weeks 5–6)
+### Task 2.13 — Persist appearance preference
+
+- [x] Store a defaulted light/dark preference on the user account and add a forward migration.
+- [x] Return the preference in the session and restore it after sign-in.
+- [x] Save signed-in profile-menu changes through an authenticated, CSRF-protected API endpoint.
+- [x] Preserve the selected preference during email/password registration.
+- [x] Verify default, registration, update, and session restoration in integration tests.
+
+### Task 2.14 — Harden repeated actions and enlarged layouts
+
+- [x] Add synchronous in-flight guards to authentication, recovery, account, folder, sign-out, and appearance actions.
+- [x] Reflow type-view cards at constrained widths and wrap labels at enlarged text/zoom sizes.
+- [x] Compact mobile authentication spacing, preserve dynamic viewport scrolling, and enlarge form touch targets.
+- [x] Serialize pending OTP replacement and enforce one pending code per account and purpose in PostgreSQL.
+- [x] Add concurrency coverage for duplicate folder creation, OTP uniqueness, and account-deletion confirmation.
+- [x] Run the server integration suite.
+- [x] Verify registration with the on-screen keyboard, 200% text zoom, and 320 CSS pixel width; verify the drive at 200% zoom and 320 CSS pixel width.
+
+## M3 — Files can be stored, managed, and recovered (Weeks 3)
 
 ### Task 3.1 — Implement upload persistence
 
@@ -208,7 +230,7 @@ The plan spans eight weeks (two months), including planning and implementation. 
 - [ ] Calculate used and available storage from file bytes without a duplicate usage counter.
 - [ ] Verify successful permanent deletion frees account storage.
 
-## M4 — Users can browse, preview, and access files (Week 7)
+## M4 — Users can browse, preview, and access files (Week 4)
 
 ### Task 4.1 — Build file listings, search, and sorting
 
@@ -233,8 +255,9 @@ The plan spans eight weeks (two months), including planning and implementation. 
 
 ### Task 4.4 — Add grid and list views
 
-- [ ] Implement grid and list presentations for supported file listings.
-- [ ] Keep the selected presentation in the client without creating duplicate file records.
+  - [x] Implement grid and list presentations for folder listings in the folder browser.
+  - [x] Keep the selected folder presentation in this browser without creating duplicate records.
+  - [ ] Implement grid and list presentations for supported file listings.
 - [ ] Preserve clear controls and usable layouts at supported screen sizes.
 
 ### Task 4.5 — Serve authorized file content
@@ -265,7 +288,7 @@ The plan spans eight weeks (two months), including planning and implementation. 
 - [ ] Check operation feedback, empty states, validation, and recoverable errors.
 - [ ] Match destructive confirmations to approved behavior and wording.
 
-## M5 — CloudBox is verified and ready to deploy (Week 8)
+## M5 — CloudBox is verified and ready to deploy (Week 5)
 
 ### Task 5.1 — Verify security, reliability, and capacity
 
@@ -295,5 +318,5 @@ The plan spans eight weeks (two months), including planning and implementation. 
 
 ## Decisions and deferred work
 
-- **Settled for implementation:** OTP and upload-reservation models; eight-digit, 10-minute OTPs with single-use HMAC storage; account and project reservation accounting (including replacement uploads); upload cancellation and race behavior; file-type classification and preview validation; folder-tree Trash semantics; private, access-gated portfolio deployment. See `SCHEMA.md`, `API.md`, and `ARCHITECTURE.md` for the normative decisions.
+- **Settled for implementation:** OTP and upload-reservation models; six-digit password-reset and account-deletion codes, both 10-minute and single-use with HMAC storage; session-bound one-time reset authorization; account and project reservation accounting (including replacement uploads); upload cancellation and race behavior; file-type classification and preview validation; folder-tree Trash semantics; private, access-gated portfolio deployment. See `SCHEMA.md`, `API.md`, and `ARCHITECTURE.md` for the normative decisions.
 - **Before deployment:** Validate provisional provider capacity and decide backup and restore coverage from the remaining open questions in `ARCHITECTURE.md`.

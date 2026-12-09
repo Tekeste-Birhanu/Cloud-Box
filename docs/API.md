@@ -37,12 +37,15 @@ The inventory below is the current planned endpoint set. Detailed request and re
 | `POST` | `/api/auth/login` | Sign in with email and password. | None | F-01 |
 | `GET` | `/api/auth/csrf` | Create or reuse a session and return its CSRF token. | Optional | Browser request protection |
 | `GET` | `/api/auth/session` | Return the current signed-in account summary or an unauthenticated result. | Optional | F-01 |
+| `PATCH` | `/api/auth/appearance` | Save the signed-in user's account-wide appearance preference. | Required | F-30 |
 | `POST` | `/api/auth/logout` | End the current session. | Required | F-25 |
 | `GET` | `/api/auth/google` | Begin Google sign-in. | None | F-01 |
 | `GET` | `/api/auth/google/callback` | Complete Google sign-in or a Google link; OAuth state selects the flow. Linking requires the original still-valid signed-in session. | Flow-dependent | F-01, F-29 |
-| `POST` | `/api/auth/google/link` | Verify the current password and return a Google authorization URL to link Google to the signed-in email-and-password account. | Required | F-29 |
+| `POST` | `/api/auth/google/link` | Return a Google authorization URL to link a Google identity to the signed-in account. | Required | F-29 |
 | `POST` | `/api/auth/password-reset/request` | Request a password-reset code without revealing whether an email is registered. | None | F-24 |
-| `POST` | `/api/auth/password-reset/complete` | Verify a reset code and set a new password. | None | F-24 |
+| `POST` | `/api/auth/password-reset/verify` | Verify a reset code and create a short-lived session-bound reset authorization. | Optional session + CSRF | F-24 |
+| `GET` | `/api/auth/password-reset/status` | Check whether the current session has a valid reset authorization. | Optional | F-24 |
+| `POST` | `/api/auth/password-reset/complete` | Use reset authorization to set a new password and authenticate the user. | Reset authorization + CSRF | F-24 |
 | `PATCH` | `/api/auth/password` | Change the signed-in user's password after checking the current password. | Required | F-27 |
 | `POST` | `/api/auth/account-deletion/code` | Send the account-deletion code to the registered email. | Required | F-26 |
 | `POST` | `/api/auth/account-deletion/confirm` | Verify the code and permanently delete the account and its data. | Required | F-26 |
@@ -51,6 +54,8 @@ The inventory below is the current planned endpoint set. Detailed request and re
 | Method | Path | Purpose | Authentication | Requirements |
 |---|---|---|---|---|
 | `GET` | `/api/items` | List folder contents or a virtual type view; name search without a folder scope returns matching active items across the account. | Required | F-06, F-11, F-13, F-16–F-18, F-28 |
+| `GET` | `/api/folders` | List active folders owned by the signed-in account for navigation and move destinations. | Required | F-05, F-06, F-20 |
+| `GET` | `/api/type-view-counts` | Return active, owner-scoped file counts for Photos, Documents, Videos, Audio, and Others. | Required | F-11 |
 | `POST` | `/api/folders` | Create a folder in an owned parent folder. | Required | F-05 |
 | `POST` | `/api/uploads` | Validate a batch, reserve quota, and return per-file upload IDs and short-lived one-use Cloud Run upload tokens and URLs. | Required | F-02, F-03 |
 | `POST` | `/api/uploads/{uploadId}/complete` | Verify a staged object and commit its file metadata after streaming upload. | Required | F-02, F-03 |
@@ -76,18 +81,69 @@ The inventory below is the current planned endpoint set. Detailed request and re
 |---|---|---|---|---|
 | `POST` | `/api/internal/maintenance/cleanup` | Release expired upload reservations, remove abandoned staging objects, and permanently delete items past the 30-day Trash retention period. Cloud Scheduler invokes this endpoint hourly using OIDC; the endpoint verifies the designated service identity and does not use a user session. | Trusted Google Cloud Scheduler identity only | Upload reliability |
 
+### Implemented authentication contracts
+
+All state-changing browser operations below require the session-bound token returned by `GET /api/auth/csrf` in `X-CSRF-Token`. A successful registration or sign-in rotates the session ID and CSRF token. The client obtains a fresh token before its next write.
+
+#### Register
+- **Endpoint:** `POST /api/auth/register`
+- **Request:** `{ "email": "person@example.com", "password": "at least 8 characters", "appearance": "dark" }`; `appearance` is optional and defaults to `light`.
+- **Validation:** Trim and lowercase email; accept a valid email up to 320 characters. Passwords must be at least 8 characters and no more than 1,024 UTF-8 bytes.
+- **Success:** `201 Created`, `{ "user": { "id": "<uuid>", "email": "person@example.com" } }`, and a new HTTP-only session cookie. The account and its root My Folder are created in the same transaction.
+- **Errors:** `400` invalid email/password, `403` invalid CSRF token, or `409` email already registered. Never return the password hash.
+
+#### Sign in
+- **Endpoint:** `POST /api/auth/login`
+- **Request:** `{ "email": "person@example.com", "password": "..." }`
+- **Success:** `200 OK` with the public account summary and a new session cookie. Existing sessions on other devices remain active.
+- **Errors:** `401` uses the same safe message for an unknown email, an account without a password credential, or an incorrect password; `403` invalid CSRF token; `429` rate limit with `Retry-After`.
+
+#### Session and CSRF lookup
+- `GET /api/auth/session` returns `{ "authenticated": false }` when signed out or `{ "authenticated": true, "user": { "id": "<uuid>", "email": "...", "googleConnected": true, "googleEmail": "...", "appearance": "dark" } }` when signed in. `googleConnected` reports whether a Google identity is linked; `googleEmail` is its verified email when available; `appearance` is the account's `light` or `dark` preference. It returns no credentials or provider tokens.
+- `PATCH /api/auth/appearance` requires an authenticated session and CSRF token and accepts `{ "appearance": "light" }` or `{ "appearance": "dark" }`. It saves the preference on the signed-in account and returns the saved value.
+- `GET /api/auth/csrf` creates or reuses the caller's PostgreSQL-backed session and returns `{ "csrfToken": "<random-token>" }`.
+
+#### Sign out
+- **Endpoint:** `POST /api/auth/logout`
+- **Access:** Required session and CSRF token.
+- **Success:** `204 No Content`; invalidate only the current server-side session and clear the `cloudbox.sid` cookie. Other sessions remain active.
+- **Errors:** `401` missing/expired session or `403` invalid CSRF token.
+
+#### Password reset and password change
+- `POST /api/auth/password-reset/request` accepts `{ "email": "person@example.com" }` and always returns `200` with the same generic message, whether the email is unknown, has no password credential, or delivery is unavailable.
+- The recovery page retains the email and displays a six-digit code input beneath it on the same page. `POST /api/auth/password-reset/verify` accepts `{ "email": "person@example.com", "code": "123456" }`. A valid pending code creates a short-lived, one-time reset authorization in the caller's server-side session and returns success; it does not authenticate the user. Invalid, expired, or used codes return `400`; five failed attempts revoke the code. Do not put the code or reset authorization in a URL.
+- After verification, a separate password page collects a new password and matching confirmation. Confirmation is client-side only and is never sent to or stored by the API. `POST /api/auth/password-reset/complete` accepts `{ "password": "new password" }` and requires the valid session-bound reset authorization and CSRF token. It consumes the code and authorization atomically with the password update, rotates the session into an authenticated session for that account, and returns the public account summary. The client then opens My Files. Invalid/expired authorization or password validation failures do not change the password.
+- `PATCH /api/auth/password` requires an authenticated session and CSRF token and accepts `{ "currentPassword": "...", "newPassword": "..." }`. The current password must verify before the Argon2id password hash is replaced.
+- Passwords must be at least 8 characters and at most 1,024 UTF-8 bytes. Passwords are never returned or logged.
+
+#### Account deletion
+- `POST /api/auth/account-deletion/code` requires a session and CSRF token, sends a six-digit code to the account email, and returns `200` only when delivery succeeds. Provider/configuration failures return a safe `503`.
+- `POST /api/auth/account-deletion/confirm` requires a session and CSRF token and accepts `{ "code": "123456" }`. It consumes the pending code, deletes the account and associated database records, invalidates all sessions for that account, clears the current session cookie, and returns `204`. Invalid or expired codes return `400` and do not sign the user out.
+
+#### Google sign-in and linking
+- `GET /api/auth/google` starts Google OpenID Connect Authorization Code flow with one-time state, nonce, and PKCE verifier stored in the PostgreSQL-backed session. Redirect URI is `GOOGLE_REDIRECT_URI`, or `${APP_ORIGIN}/api/auth/google/callback` when unset.
+- `GET /api/auth/google/callback` validates the returned state, nonce, PKCE exchange, and verified email claim. A linked `sub` signs into the associated account. An unlinked subject creates an account only when the verified email is not already registered; if it is, the browser returns to sign-in with instructions to sign into the existing account and link Google from settings.
+- `POST /api/auth/google/link` requires a signed-in email/password account, CSRF token, and `{ "currentPassword": "..." }`. It returns `{ "authorizationUrl": "..." }` and binds its one-time link state to the initiating session and account. The callback requires that same session to remain valid. A subject already attached to another account is rejected without changing either account.
+- If Google credentials are absent, sign-in/link start returns a safe configuration error. Provider secrets remain server-side.
+
+#### Folder listing
+- **Endpoint:** `GET /api/folders`
+- **Access:** Required session.
+- **Success:** `200 OK` with `{ "folders": [{ "id": "<uuid>", "parentId": "<uuid-or-null>", "name": "My Folder", "createdAt": "<ISO-8601-UTC-timestamp>", "updatedAt": "<ISO-8601-UTC-timestamp>" }] }`. Only active folders owned by the signed-in account are returned.
+- **Errors:** `401` missing/invalid session.
+
 ### Folder operations
 
 #### Create a folder
-`POST /api/folders` creates a folder beneath an existing folder owned by the signed-in account.
+`POST /api/folders` creates a folder at the My Files root or beneath an existing folder owned by the signed-in account.
 
 - **Endpoint:** `POST /api/folders`
-- **Purpose:** Create a folder beneath an existing folder owned by the signed-in account.
-- **Access:** Required session; caller must own the parent folder.
-- **Path / query / header parameters:** No path or query parameters. State-changing requests require CSRF protection; the token transport is not yet specified.
-- **Request body:** Required `name` string and `parentId` UUID. See validation rules below.
+- **Purpose:** Create a folder at the account root or beneath an existing folder.
+- **Access:** Required session; caller must own the parent folder when `parentId` is not `null`.
+- **Path / query / header parameters:** No path or query parameters. Send the session-bound CSRF token in `X-CSRF-Token`.
+- **Request body:** Required `name` string and nullable `parentId` UUID. Use `null` to create at the My Files root. See validation rules below.
 - **Success response:** `201 Created` with the created folder object shown below.
-- **Errors:** `400` invalid input, `401` missing or invalid session, `404` unavailable parent, and `409` active sibling name conflict. Errors use the shared format in Section 4.
+- **Errors:** `400` invalid input, `401` missing or invalid session, `403` invalid CSRF token, `404` unavailable parent, and `409` active sibling name conflict. Errors use the shared format in Section 4.
 
 **Request**
 
@@ -98,13 +154,15 @@ The inventory below is the current planned endpoint set. Detailed request and re
 }
 ```
 
+To create a folder at the root, send `"parentId": null`.
+
 **Behavior and validation**
-- Require a signed-in session and CSRF protection.
-- Require `parentId` to identify an active folder owned by the signed-in account. Return `404` if it does not exist, is not a folder, is trashed, or belongs to another account.
+- Require a signed-in session and valid `X-CSRF-Token`.
+- When `parentId` is not `null`, require it to identify an active folder owned by the signed-in account. Return `404` if it does not exist, is not a folder, is trashed, or belongs to another account. A `null` parent creates a root folder.
 - Trim surrounding whitespace from `name`. Reject an empty name, a path separator, or control characters, or a name longer than 255 characters with `400`.
 - Allow Unicode and ordinary punctuation. Preserve the name's capitalization.
 - Names conflict case-insensitively with active files and folders in the same parent. Return `409` on conflict; trashed items do not reserve names.
-- Create one `DriveItem` with `kind: FOLDER`, the owner from the session, and the supplied parent. Do not accept an owner ID from the request.
+- Create one `DriveItem` with `kind: FOLDER`, the owner from the session, and the supplied nullable parent. Do not accept an owner ID from the request.
 
 **Success response — `201 Created`**
 
@@ -121,16 +179,23 @@ The inventory below is the current planned endpoint set. Detailed request and re
 
 Persistent entities and constraints follow `SCHEMA.md`.
 
-### Link Google from Account Settings
-`POST /api/auth/google/link` starts an explicit link operation for the signed-in email-and-password account.
+#### List folders, rename folders, and move items
 
-- **Access:** Required session and valid `X-CSRF-Token`. The signed-in account must have a password credential.
-- **Request body:** `{ "currentPassword": "..." }`. Verify this password before starting OAuth; never log it.
+- **List:** `GET /api/folders` returns active folders owned by the caller with `id`, `parentId`, `name`, `createdAt`, and `updatedAt`. This supports selecting hierarchical move destinations; it does not expose trashed folders or other accounts' hierarchy.
+- **Rename:** `PATCH /api/items/{itemId}` accepts `{ "name": "Archive" }`. The item must be an active owned folder. It returns `{ "folder": { "id", "name", "parentId", "updatedAt" } }` on success, `400` for an invalid name, `401` for no session, `403` for failed CSRF, `404` for missing/unowned/non-folder items, and `409` for an active sibling name conflict. A conflict leaves the current name unchanged so the client can retry.
+- **Move:** `POST /api/items/{itemId}/move` accepts `{ "parentId": "<owned-active-folder-uuid>" }` or `{ "parentId": null }` to move an active owned file or folder to an active owned folder or the My Files root. The server rejects moving a folder into itself or a descendant with `400 FOLDER_CYCLE`, returns `409 NAME_IN_USE` for a sibling conflict, and returns `404` for missing or unowned items/destinations. A successful move updates the item's `parentId`; a moved folder's descendants keep their parent links and move with it. Hierarchy moves for one owner are serialized to prevent simultaneous moves from creating a cycle.
+- Both operations require the session-bound `X-CSRF-Token`; conflicts and validation failures do not partially modify the folder hierarchy.
+
+### Link Google from Account Settings
+`POST /api/auth/google/link` starts an explicit link operation for the signed-in account.
+
+- **Access:** Required signed-in session and valid `X-CSRF-Token`. No password re-entry is required; Google authorization confirms the identity being linked.
+- **Request body:** Empty JSON object (`{}`).
 - **Success:** `200 OK` with `{ "authorizationUrl": "<Google authorization URL>" }`. The URL's one-time OAuth state is stored server-side and bound to the initiating session, account, and link purpose. The client navigates the browser to this URL.
-- **Callback:** Google returns through `GET /api/auth/google/callback`. The server consumes and validates the one-time state, verifies the Google identity, and attaches its verified subject to the account bound in state. The callback must require the same still-valid signed-in session that initiated linking; it must not use email matching to select or merge accounts.
+- **Callback:** Google returns through `GET /api/auth/google/callback`. The server consumes and validates the one-time state, verifies the Google identity, and stores its subject and verified email on the account bound in state. The callback must require the same still-valid signed-in session that initiated linking; it must not use email matching to select or merge accounts.
 - **Conflict:** If the verified Google subject is already linked to a different account, return a safe conflict and leave both accounts unchanged. Do not replace an existing Google subject on the signed-in account without a separately approved unlink/replacement flow.
-- **Completion:** Keep the CloudBox account email and current session unchanged. Return the user to Account Settings with a success or recoverable error status.
-- **Errors:** `400` invalid request, `401` missing/expired session or incorrect current password, `403` CSRF failure, `409` Google identity already linked, and safe OAuth provider errors. Never expose provider tokens or internal state.
+- **Completion:** Keep the CloudBox account email and current session unchanged. Return the user to Account Settings with a success or recoverable error status; the page shows the connected Google email.
+- **Errors:** `400` invalid request, `401` missing/expired session, `403` CSRF failure, `409` Google identity already linked, and safe OAuth provider errors. Never expose provider tokens or internal state.
 
 ### File transfer operations
 - **Upload approach:** The client sends a batch of file names, declared content types, sizes, a destination folder ID, and any selected replacement file ID to `POST /api/uploads`. Express authenticates the user, validates ownership and name conflicts, and reserves quota in PostgreSQL according to the rules below. It returns a server-generated upload ID, a fixed absolute upload URL, a short-lived one-use token scoped to the reservation and staging key, and the token expiry. The browser sends the raw file bytes with `PUT` to that URL, using `Authorization: Bearer <token>` and `Content-Type: application/octet-stream`; it does not send the session cookie. The deployed upload URL uses the dedicated Cloud Run service origin and a path outside `/api/*`, so the Pages Function does not proxy file bytes. Cloud Run atomically claims the token, counts actual bytes, and writes bounded chunks to a private R2 staging object only while the count remains within the reservation; use a single-object write for zero-byte and small files and multipart staging for larger files. `Content-Length` is optional and is never trusted as the byte count; reject early if it exceeds the reservation and enforce the limit while streaming. Abort staging on excess, disconnect, cancellation, or failure. Complete the staged R2 object only when the received byte count matches the reservation, then return `204 No Content`. The client calls the completion endpoint through `/api`; Express verifies the staged object and reservation, commits metadata referencing that same server-generated object key, then releases the reservation; no second object copy is made. Failed, cancelled, and expired uploads release reservations and clean staged objects. Per-file results allow other successful uploads to remain.
@@ -155,7 +220,7 @@ Persistent entities and constraints follow `SCHEMA.md`.
 - **Safe error details:** Never return stack traces, SQL details, secrets, password data, OTP values, session identifiers, or file contents in an error response. Do not reveal whether an email exists during password-reset requests.
 
 ### One-time codes
-Generate an eight-digit numeric code using a cryptographically secure random generator. Codes expire after 10 minutes, are single use, and are stored only as a keyed HMAC; issuing a replacement code revokes the earlier pending code for that account and purpose. Five failed verification attempts revoke that code. Apply the endpoint rate limits below as additional account/IP controls.
+Generate a six-digit numeric code for both password reset and account deletion, using a cryptographically secure random generator. Codes expire after 10 minutes, are single use, and are stored only as a keyed HMAC; issuing a replacement code revokes the earlier pending code for that account and purpose. Five failed verification attempts revoke that code. A successful password-reset code verification grants a short-lived, one-time authorization bound to the current server-side session; the authorization expires no later than the code and is consumed with the password update. Apply the endpoint rate limits below as additional account/IP controls.
 
 ### Rate limiting
 Authentication and OTP endpoints use the PostgreSQL-backed `express-rate-limit` store described in `ARCHITECTURE.md`, so limits apply across Cloud Run instances. These are initial defaults; tune them only if verification shows legitimate users are blocked or abuse protection is inadequate.

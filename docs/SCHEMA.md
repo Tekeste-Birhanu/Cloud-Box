@@ -18,13 +18,15 @@ Document actual project decisions. Do not invent a database, storage model, or c
 | `email` | String | Yes | Stored in normalized lowercase form; unique account lookup value. |
 | `passwordHash` | String | No | Present for email-and-password accounts; contains an Argon2id hash, never a plaintext password. |
 | `googleSubject` | String | No | Stable Google account identifier (`sub`); unique when present. |
+| `googleEmail` | String | No | Verified email returned for the linked Google identity; display only, not an account lookup or merge key. |
+| `appearance` | Enum | Yes | `LIGHT` or `DARK`; defaults to `LIGHT` and stores the user's account-wide appearance preference. |
 | `createdAt` | Timestamp | Yes | Account creation time, stored in UTC. |
 | `updatedAt` | Timestamp | Yes | Last account-record update, stored in UTC. |
 
 - **Entity constraints:** Email is unique. Google subject is unique when present. A user can have email/password credentials, a linked Google identity, or both.
 - **Database check:** The initial migration rejects email values that are not lowercase; application validation must normalize email before insert/update.
-- **Sensitive data:** Password hash and Google subject. Never store plaintext passwords or Google access tokens as account credentials.
-- **Related requirements:** F-01, F-24, F-26, F-27, F-29
+- **Sensitive data:** Password hash and Google subject. `googleEmail` is personal account data and is returned only in the signed-in user's account summary. Never store plaintext passwords or Google access tokens as account credentials.
+- **Related requirements:** F-01, F-24, F-26, F-27, F-29, F-30
 
 ### DriveItem
 - **Purpose:** One regular file or folder in the user's hierarchy. Type views do not create `DriveItem` records.
@@ -74,7 +76,7 @@ Session storage and one-time-code records are supporting authentication data, no
 ### OneTimeCode
 - **Purpose:** A short-lived, single-use code for password reset or account deletion.
 - **Fields:** `id` UUID primary key; `userId` UUID foreign key; `purpose` enum (`PASSWORD_RESET`, `ACCOUNT_DELETION`); `codeHash` string containing an HMAC of the code; `createdAt`, `expiresAt`; nullable `consumedAt`; `status` enum (`PENDING`, `CONSUMED`, `REVOKED`, `EXPIRED`); and `failedAttempts` integer defaulting to zero.
-- **Constraints and lifecycle:** Generate an eight-digit numeric code with a cryptographically secure random generator and expire it after 10 minutes. Store only a keyed HMAC of the generated code, never the code itself; protect the HMAC key as a server secret. When issuing a new code, revoke any pending code for the same user and purpose in the same transaction. A partial unique index permits at most one `PENDING` record per `(userId, purpose)`. Set the status and `consumedAt` atomically on successful verification; increment `failedAttempts` atomically on a failed attempt and revoke the record after five failed attempts. Expired records are changed to `EXPIRED` during verification or cleanup. OTP send and verification rate limits remain enforced by the shared PostgreSQL-backed rate-limit store in `API.md`.
+- **Constraints and lifecycle:** Generate a six-digit numeric code for both `PASSWORD_RESET` and `ACCOUNT_DELETION`, using a cryptographically secure random generator; both expire after 10 minutes. Store only a keyed HMAC of the generated code, never the code itself; protect the HMAC key as a server secret. When issuing a new code, revoke any pending code for the same user and purpose in the same transaction. A partial unique index permits at most one `PENDING` record per `(userId, purpose)`. Set the status and `consumedAt` atomically on successful verification; increment `failedAttempts` atomically on a failed attempt and revoke the record after five failed attempts. Expired records are changed to `EXPIRED` during verification or cleanup. OTP send and verification rate limits remain enforced by the shared PostgreSQL-backed rate-limit store in `API.md`. Password-reset verification also creates a short-lived, one-time reset authorization in the server-side session; the authorization is consumed atomically with the password update.
 - **Database checks:** The initial migration enforces nonnegative attempts, expiry after creation, and that `consumedAt` is set exactly when status is `CONSUMED`.
 
 ### UploadReservation

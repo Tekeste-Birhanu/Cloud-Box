@@ -1,0 +1,32 @@
+export type AuthMode = 'signin' | 'register'
+
+export type Account = {
+  id: string
+  email: string
+  googleConnected?: boolean
+  googleEmail?: string | null
+  appearance?: 'light' | 'dark'
+}
+
+export type Folder = {
+  id: string
+  parentId: string | null
+  name: string
+  createdAt: string
+  updatedAt: string
+}
+
+export type DriveItem = {
+  id: string
+  parentId: string | null
+  name: string
+  kind: 'FOLDER' | 'FILE'
+  createdAt: string
+  updatedAt: string
+}
+
+export type Dialog =
+  | { type: 'create' }
+  | { type: 'rename'; folder: Folder }
+  | { type: 'move'; item: DriveItem }
+  | { type: 'delete-account' }

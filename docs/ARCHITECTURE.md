@@ -66,7 +66,8 @@ Current checked-in structure:
 cloudbox/
 ├── client/
 │   ├── public/       # cloudbox-icon.svg
-│   ├── src/          # App.tsx, main.tsx, styles, and assets/
+│   ├── functions/api/ # fixed-origin Pages Function proxy for /api/*
+│   ├── src/          # auth screens, protected folder shell, and shared Tailwind entry stylesheet
 │   ├── eslint.config.mjs
 │   ├── index.html
 │   ├── package.json
@@ -76,7 +77,7 @@ cloudbox/
 ├── server/
 │   ├── prisma/        # schema.prisma and versioned migrations
 │   ├── prisma.config.ts
-│   ├── src/           # app.ts, index.ts, account initialization, seed, and generated Prisma Client
+│   ├── src/           # auth, folder route/controller/service, account initialization, tests, and Prisma Client
 │   ├── eslint.config.mjs
 │   ├── package.json
 │   └── TypeScript configuration
@@ -87,7 +88,7 @@ cloudbox/
 └── README.md
 ```
 
-The client and server currently contain starter files. The server exposes a basic `/health` endpoint; the Prisma schema and initial migration are implemented, while feature modules, database-backed API behavior, and deployment configuration remain planned work. Add feature, page, and shared-component folders as the application grows, and keep this tree aligned with the checked-in files.
+M2 adds database-backed email/password authentication, PostgreSQL sessions, session-bound CSRF protection, Google OIDC and OTP email flows, protected account settings, and owner-scoped folder operations. The React client has the signed-out forms and responsive signed-in folder shell. Provider credentials and deployment settings remain environment configuration; file transfer, storage, and later file views remain future milestones. Keep the tree aligned with the checked-in files.
 
 ## 6. Key technical decisions
 Record only decisions that materially affect implementation, maintainability, security, or deployment. Minor library choices do not need formal records.
@@ -95,10 +96,11 @@ Record only decisions that materially affect implementation, maintainability, se
 - **ADR-01 — Store file contents in private object storage:** PostgreSQL stores account and file metadata; a private object-storage bucket stores the actual file bytes. Cloudflare R2 is the provisional object-storage choice. Express mediates reads and authorizes uploads through one-use tokens for a dedicated Cloud Run streaming endpoint; Cloud Run meters bytes and writes bounded chunks to R2 staging objects. The browser receives no bucket credentials and no public object URLs are used. Deletion must remove both PostgreSQL records and objects.
 - **Local object-storage workflow:** Run a local S3-compatible development service for day-to-day file tests; the local Express API connects through a configurable endpoint and local-only credentials. Verify the completed integration against a separate private R2 development bucket before deployment. No remote R2 bucket is required during initial project setup.
 - **ADR-02 — Handle authentication in the backend:** CloudBox’s Express backend will own registration, sign-in, password reset/change, Google OAuth integration, and account deletion flows, using established libraries for security-sensitive operations. This supports the backend learning goal while avoiding custom cryptography and protocol code.
-- **ADR-03 — Use server-side sessions:** Express will store session state in PostgreSQL and send the browser a protected cookie containing the session identifier. Allow multiple active sessions per account: signing out invalidates only the current device's session, while account deletion invalidates all sessions. Use `express-session` with `connect-pg-simple` as the PostgreSQL session store. Keep session records in the shared PostgreSQL database so sessions work across Cloud Run instances; configure expiry pruning and secure cookie settings.
+- **ADR-03 — Use server-side sessions:** Express stores session state in PostgreSQL and sends the browser a protected cookie containing the session identifier. Allow multiple active sessions per account: signing out invalidates only the current device's session, while account deletion invalidates all sessions. Use `express-session` with `connect-pg-simple` as the PostgreSQL session store. Sessions use a rolling 14-day expiry and expiry pruning. Production requires a stable `SESSION_SECRET` of at least 32 bytes and sets secure, HTTP-only, same-site cookies. Local development can omit the secret; a random per-process fallback invalidates sessions when the API restarts.
 - **ADR-08 — Proxy browser API traffic through Pages:** The browser sends `/api/*` requests to the Cloudflare Pages origin; a Pages Function forwards them to the fixed Cloud Run API origin. This keeps session cookies first-party on the provider-assigned Pages hostname. Route the Google OAuth callback through this same path so the callback response sets the session cookie for the browser's Pages origin. The Function must use a fixed upstream, preserve required request/response headers, and avoid caching API responses.
-- **ADR-09 — Use PostgreSQL-backed rate limits:** Use `express-rate-limit` with `@acpr/rate-limit-postgresql` for shared counters across Cloud Run instances. Apply endpoint-specific limits to authentication and OTP operations. Store derived keys rather than raw email addresses; exact thresholds and failure-count behavior are specified in `API.md`.
+- **ADR-09 — Use PostgreSQL-backed rate limits:** Use `express-rate-limit` with a focused CloudBox PostgreSQL store so counters are shared across Cloud Run instances. The store uses atomic upserts in the `RateLimitCounter` table and separate scopes per limiter. Apply endpoint-specific limits to authentication and OTP operations. Store derived keys rather than raw email addresses; exact thresholds and failure-count behavior are specified in `API.md`. Rate-limit schema changes use ordinary forward Prisma migrations; request handling does not launch migrations.
 - **ADR-10 — Keep the deployed portfolio demo private:** Restrict the deployed application to the owner and invited reviewers through a provider access gate, while keeping application authentication and authorization enabled. Local development retains ordinary registration for test accounts. Do not permit unrestricted public access or announce the deployment as a public release.
+- **ADR-11 — Protect writes against repeated actions:** Client in-flight guards prevent accidental duplicate submissions, but database constraints, conditional state transitions, and transactions enforce correctness. Multi-record operations commit or roll back together; concurrent one-time-code replacement is serialized on the owning account row.
 - **ADR-04 — Hash passwords with Argon2id:** Store password hashes rather than plaintext passwords, using a maintained Argon2id library for hashing and verification. Do not implement password hashing primitives directly. OWASP recommends Argon2id for new password-storage systems.
 - **ADR-05 — Use Brevo for transactional email:** Send password-reset and account-deletion OTP emails through its API. Provider errors do not count as successful delivery.
 - **ADR-06 — Use a modular monolith with simple backend layers:** Keep one Express application and group backend code by product feature. Within a feature, requests pass through route, controller, and service code, with Prisma responsible for PostgreSQL access. This makes backend responsibilities visible for learning without introducing distributed services or unnecessary abstractions.
@@ -144,16 +146,18 @@ The upload token is a bearer credential: it expires quickly, can be atomically c
 3. On success, React clears signed-in state and shows the sign-in screen. If the request fails, the client shows an error instead of claiming sign-out succeeded.
 
 ### Link Google from Account Settings
-1. A signed-in email-and-password user enters their current password in Account Settings and starts the link flow.
-2. Express verifies the password, creates a one-time OAuth state bound server-side to the current session, account, and link purpose, then returns a Google authorization URL.
+1. A signed-in user starts the link flow from Account Settings; no current password re-entry is required.
+2. Express creates a one-time OAuth state bound server-side to the current session, account, and link purpose, then returns a Google authorization URL.
 3. After Google authorization, the callback consumes the state, verifies the Google subject, and attaches that subject only to the account recorded in the state. The callback requires the initiating session to remain valid. It never selects or merges an account based on email.
-4. A subject already linked to a different CloudBox account causes a safe conflict and changes neither account. Successful linking leaves the CloudBox email and session unchanged; React returns the user to Account Settings with the outcome.
+4. A subject already linked to a different CloudBox account causes a safe conflict and changes neither account. Successful linking leaves the CloudBox email and session unchanged; React returns the user to Account Settings and shows the connected Google email.
+5. Store the verified Google email with the linked subject and return it only in the signed-in account summary for display in Account Settings.
 
 ### Password reset
-1. The user submits an email address to the Express API. CloudBox gives the same confirmation whether or not the address belongs to an account, so the response does not reveal registered addresses.
-2. For an account that can reset its password, Express generates a short-lived OTP and stores a protected representation with its expiry and usage state. It asks Brevo to send the code. The public response remains the same if the account is unknown or delivery fails; delivery errors are recorded internally without exposing account existence.
-3. The user submits the code. Express checks that it matches, has not expired, and has not been used. Invalid codes are rejected.
-4. After successful verification, Express hashes and saves the new password and marks the OTP as used. The user can then sign in with the new password.
+1. The user submits an email address to the Express API. CloudBox gives the same confirmation whether or not the address belongs to an account that can use password sign-in, so the response does not reveal registered addresses.
+2. For an eligible account, Express generates a cryptographically random six-digit code, stores only its keyed HMAC with expiry and usage state, and asks Brevo to send it. The recovery page keeps the email prefilled and reveals a code input beneath it on the same page, regardless of account existence or delivery outcome.
+3. The user submits the code from that same page. Express checks its match, expiry, and use state. On success, Express creates a short-lived, one-time reset authorization bound to the current server-side session; the code is not placed in a URL. Invalid codes are rejected and count toward the attempt limit.
+4. The client proceeds to a separate page for the new password and matching confirmation. Express accepts the password update only with the valid reset authorization, hashes the password, consumes the code and reset authorization, and rotates the session into an authenticated session for that account.
+5. React opens My Files after success. If verification or password update fails, the user receives a safe recoverable error; password-reset responses do not disclose whether the email exists.
 
 ### Password change
 1. A signed-in email-and-password user submits their current password and a new password to Express.
@@ -167,7 +171,7 @@ The upload token is a bearer credential: it expires quickly, can be atomically c
 4. After deletion succeeds, Express invalidates every session belonging to the account and clears the current browser cookie. React confirms deletion and returns to the signed-out screen; other devices are signed out when they next make a request. If deletion fails, the client reports an error rather than claiming success.
 
 ### Email and password registration
-1. The React client sends the submitted email and password to the Express API over HTTPS. The exact endpoint and request contract will be defined in `API.md`.
+1. The React client requires the password and confirmation fields to match, then sends only the email and password to the Express API over HTTPS. The endpoint and request contract are defined in `API.md`.
 2. Express validates the input and checks whether the email is already registered. If it is, registration is rejected with a message directing the user to sign in or reset their password.
 3. If validation passes, Express hashes the password and creates the account and its real My Folder starter folder in one database transaction. If any of this fails, the transaction rolls back so no partially initialized account remains.
 4. After successful account creation, Express creates a server-side session and sends the protected cookie. React opens the new account's file area. On failure, React remains on the form and displays an error.
@@ -202,7 +206,7 @@ Describe how the architecture protects users, data, and operations across the cl
 - **Session protection:** Use established session and OAuth libraries. Protect session cookies with `HttpOnly`, `Secure` in deployed HTTPS environments, and `SameSite=Lax`. Route the Google OAuth callback through the Pages origin. Protect cookie-authenticated state changes against CSRF. Rotate the session after authentication and invalidate it on sign-out, account deletion, and other required credential changes. Set server-side expiration.
 - **Input and database safety:** Treat filenames, request data, and uploaded bytes as untrusted. Express validates all incoming data and enforces ownership and business rules. Use Prisma's query API for normal database reads and writes. If raw SQL is needed, pass untrusted values as parameters or tagged-template values; never build SQL by concatenating user input. Prisma does not replace authorization checks.
 - **Sensitive data and secrets:** Supply environment-specific settings through environment variables. Keep local credentials in an ignored `.env` file; commit an `.env.example` with variable names and safe placeholders only. Configure deployed credentials through the hosting provider's secret settings. Never commit or log real credentials. Logs exclude passwords, OTPs, session cookies, and file contents; internal stack traces and sensitive implementation details are not returned to users.
-- **External integrations and rate limiting:** Use established libraries for password hashing, OAuth, sessions, and rate limiting. Use `express-rate-limit` with the PostgreSQL store described in ADR-09, with separate limits for failed sign-in, OTP sends, and OTP verification as specified in `API.md`; do not rely on per-process memory counters in deployment. Google OAuth receives only the required identity information, and Brevo sends password-reset and account-deletion OTPs.
+- **External integrations and rate limiting:** Use established libraries for password hashing, OAuth, sessions, and HTTP rate-limit behavior. Use `express-rate-limit` with the PostgreSQL store described in ADR-09, with separate limits for failed sign-in, OTP sends, and OTP verification as specified in `API.md`; do not rely on per-process memory counters in deployment. Google OAuth receives only the required identity information, and Brevo sends password-reset and account-deletion OTPs.
 - **File response safety:** Preview only explicitly supported formats. Serve other uploaded types as downloads rather than active inline content; set safe content headers, including `X-Content-Type-Options: nosniff`, and validate any client-requested inline or attachment behavior on the server. The browser receives no bucket credentials or public object URLs.
 
 ## 9. Cross-cutting requirements
@@ -217,6 +221,12 @@ Document project-wide approaches for concerns that apply, and refer to the relev
 - **Background work and external services:** If Brevo rejects an OTP email request or is unavailable, CloudBox reports that the code was not sent and lets the user retry. A scheduled backend task runs hourly to release expired upload reservations, remove abandoned staging objects, and permanently delete Trash items past the 30-day retention period.
 
 Keep details proportional to the project. Do not add mechanisms such as caching or background jobs unless the project needs them.
+
+### Appearance preference
+1. Store the user's light/dark choice in the `User.appearance` column; the database default is light.
+2. Include the preference in the signed-in session response so the client restores it after sign-in, including on another browser or device.
+3. The signed-in profile menu saves changes through authenticated, CSRF-protected `PATCH /api/auth/appearance`. The client applies the new appearance after the server confirms the save and keeps its local cache aligned.
+4. Email/password registration may submit the signed-out selection. Google-created accounts use the database default.
 
 ## 10. Open technical questions
 - **Question:** What backup and restore coverage will the selected managed PostgreSQL and object-storage providers provide, and who will operate recovery?

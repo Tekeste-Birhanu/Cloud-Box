@@ -1,6 +1,6 @@
 # CloudBox client
 
-The client is a React, TypeScript, and Vite application. It currently shows the CloudBox-branded project setup screen; account and file-management screens are implemented in later tasks.
+The client is a React, TypeScript, and Vite application. It includes responsive sign-in and registration screens, password recovery, a protected signed-in shell, account settings, and folder navigation and management. The client talks to the Express API through same-origin `/api/*` requests.
 
 Run these commands from `client/`:
 

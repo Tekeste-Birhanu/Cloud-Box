@@ -1,9 +1,87 @@
+import connectPgSimple from 'connect-pg-simple'
 import express from 'express'
+import session from 'express-session'
+import { sessionPool } from './config/database.js'
+import { sessionSecret } from './config/env.js'
+import { authRouter } from './auth/routes.js'
+import { otpRouter } from './auth/otp-routes.js'
+import { verifyCsrf } from './auth/middleware.js'
+import { folderRouter } from './folders/routes.js'
+import { HttpError } from './shared/http-error.js'
+
+const PgSession = connectPgSimple(session)
+const isProduction = process.env.NODE_ENV === 'production'
 
 export const app = express()
 
-app.use(express.json())
+app.disable('x-powered-by')
+app.set('trust proxy', isProduction ? 1 : false)
+app.use(express.json({ limit: '32kb', strict: true }))
+app.use(
+  session({
+    name: 'cloudbox.sid',
+    secret: sessionSecret,
+    store: new PgSession({
+      pool: sessionPool,
+      tableName: 'session',
+      createTableIfMissing: false,
+      pruneSessionInterval: 15 * 60,
+    }),
+    resave: false,
+    saveUninitialized: false,
+    rolling: true,
+    cookie: {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: isProduction,
+      path: '/',
+      maxAge: 14 * 24 * 60 * 60 * 1000,
+    },
+  }),
+)
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok' })
 })
+
+app.use('/api', verifyCsrf)
+app.use('/api/auth', authRouter)
+app.use('/api/auth', otpRouter)
+app.use('/api', folderRouter)
+
+app.use((_req, _res, next) =>
+  next(new HttpError(404, 'NOT_FOUND', 'The requested resource was not found.')),
+)
+
+app.use(
+  (error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    void next
+    if (error instanceof HttpError) {
+      return res.status(error.status).json({ error: { code: error.code, message: error.message } })
+    }
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'type' in error &&
+      error.type === 'entity.too.large'
+    ) {
+      return res
+        .status(413)
+        .json({ error: { code: 'REQUEST_TOO_LARGE', message: 'This request is too large.' } })
+    }
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'type' in error &&
+      error.type === 'entity.parse.failed'
+    ) {
+      return res
+        .status(400)
+        .json({ error: { code: 'INVALID_JSON', message: 'Check the request and try again.' } })
+    }
+    console.error('Unhandled API error', error instanceof Error ? error.name : 'unknown')
+    return res.status(500).json({
+      error: { code: 'INTERNAL_ERROR', message: 'Something went wrong. Please try again.' },
+    })
+  },
+)

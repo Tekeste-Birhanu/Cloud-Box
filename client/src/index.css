@@ -1,4 +1,16 @@
 @import 'tailwindcss';
+@custom-variant dark (&:where(.dark, .dark *));
+
+#root {
+  min-height: 100vh;
+}
+
+@supports (height: 100dvh) {
+  body,
+  #root {
+    min-height: 100dvh;
+  }
+}
 
 :root {
   font-family:
@@ -44,6 +56,10 @@
   box-sizing: border-box;
 }
 
+.has-vertical-overflow {
+  scrollbar-gutter: stable;
+}
+
 body {
   min-width: 320px;
   min-height: 100vh;
@@ -55,6 +71,50 @@ input,
 textarea,
 select {
   font: inherit;
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+.folder-destination-list,
+.drive-folder-list {
+  scrollbar-width: thin;
+  scrollbar-color: #52525b transparent;
+}
+
+.folder-destination-list.has-vertical-overflow,
+.drive-folder-list.has-vertical-overflow {
+  scrollbar-gutter: stable;
+}
+
+.folder-destination-list::-webkit-scrollbar,
+.drive-folder-list::-webkit-scrollbar {
+  width: 8px;
+}
+
+.folder-destination-list::-webkit-scrollbar-track,
+.drive-folder-list::-webkit-scrollbar-track {
+  background: transparent;
+  margin-block: 6px;
+}
+
+.folder-destination-list::-webkit-scrollbar-thumb,
+.drive-folder-list::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 9999px;
+  background: #52525b;
+  background-clip: content-box;
+}
+
+.folder-destination-list::-webkit-scrollbar-thumb:hover,
+.drive-folder-list::-webkit-scrollbar-thumb:hover {
+  background: #71717a;
+  background-clip: content-box;
+}
+
+.dark .folder-destination-list {
+  scrollbar-color: #52525b transparent;
 }
 
 a:focus-visible,
