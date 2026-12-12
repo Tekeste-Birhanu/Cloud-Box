@@ -1,9 +1,12 @@
 import type { Prisma } from '../generated/prisma/client.js'
 import { prisma } from '../config/database.js'
 import { HttpError } from '../shared/http-error.js'
+import { enqueueObjectCleanup } from '../storage/cleanup.js'
+import { lockProjectQuota } from '../storage/quota-lock.js'
 import { parseUuid, validateItemName } from '../shared/validation.js'
 
 type Transaction = Prisma.TransactionClient
+const ACCOUNT_QUOTA_BYTES = 1_000_000_000n
 
 export async function listFolderItems(accountId: string, parentId: string | null) {
   if (parentId) await requireActiveFolder(prisma, accountId, parentId)
@@ -29,6 +32,251 @@ export function listActiveFolders(accountId: string) {
     orderBy: { nameKey: 'asc' },
     select: { id: true, parentId: true, name: true, createdAt: true, updatedAt: true },
   })
+}
+
+export function listTrashItems(accountId: string) {
+  return prisma.driveItem.findMany({
+    where: {
+      ownerId: accountId,
+      trashedAt: { not: null },
+      OR: [{ parentId: null }, { parent: { is: { trashedAt: null } } }],
+    },
+    orderBy: [{ trashedAt: 'desc' }, { nameKey: 'asc' }],
+    select: { id: true, parentId: true, name: true, kind: true, trashedAt: true },
+  })
+}
+
+export async function trashItem(accountId: string, itemId: string) {
+  const result = await prisma.$transaction(async (tx) => {
+    await lockProjectQuota(tx)
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${accountId}::uuid FOR UPDATE`
+    const item = await tx.driveItem.findFirst({
+      where: { id: itemId, ownerId: accountId, trashedAt: null },
+      select: { id: true, parentId: true, name: true, kind: true },
+    })
+    if (!item) throw new HttpError(404, 'ITEM_NOT_FOUND', 'This item is no longer available.')
+
+    const itemIds = [item.id]
+    const folderIds = item.kind === 'FOLDER' ? [item.id] : []
+    let parentIds = [...folderIds]
+    while (parentIds.length) {
+      const children = await tx.driveItem.findMany({
+        where: { ownerId: accountId, parentId: { in: parentIds } },
+        select: { id: true, kind: true },
+      })
+      const childFolders = children.filter((child) => child.kind === 'FOLDER').map((child) => child.id)
+      itemIds.push(...children.map((child) => child.id))
+      folderIds.push(...childFolders)
+      parentIds = childFolders
+    }
+
+    const trashedAt = new Date()
+    await tx.driveItem.updateMany({
+      where: { ownerId: accountId, id: { in: itemIds } },
+      data: { trashedAt },
+    })
+
+    const candidateReservations = await tx.uploadReservation.findMany({
+      where: {
+        userId: accountId,
+        status: { in: ['ACTIVE', 'STREAMING', 'STAGED'] },
+        OR: [
+          ...(folderIds.length ? [{ parentId: { in: folderIds } }] : []),
+          { replaceItemId: { in: itemIds } },
+        ],
+      },
+      select: { id: true },
+    })
+    const reservations = candidateReservations.length
+      ? await tx.$queryRaw<Array<{ id: string; stagingObjectKey: string; status: string; reservedBytes: bigint }>>`
+          SELECT "id", "stagingObjectKey", "status", "reservedBytes"
+          FROM "UploadReservation"
+          WHERE "id" = ANY(${candidateReservations.map(({ id }) => id)}::uuid[])
+            AND "userId" = ${accountId}::uuid
+            AND "status" IN ('ACTIVE', 'STREAMING', 'STAGED')
+          FOR UPDATE
+        `
+      : []
+    if (reservations.length) {
+      const delayStreamingUntil = new Date(Date.now() + 3 * 60 * 60 * 1000)
+      await enqueueObjectCleanup(
+        tx,
+        reservations.map((reservation) => ({
+          objectKey: reservation.stagingObjectKey,
+          sizeBytes: reservation.reservedBytes,
+          availableAt: reservation.status === 'STREAMING' ? delayStreamingUntil : new Date(),
+        })),
+      )
+      await tx.uploadReservation.updateMany({
+        where: {
+          id: { in: reservations.map((reservation) => reservation.id) },
+          status: { in: ['ACTIVE', 'STREAMING', 'STAGED'] },
+        },
+        data: { status: 'CANCELLED' },
+      })
+    }
+    return { item: { ...item, trashedAt } }
+  })
+  return result.item
+}
+
+export async function restoreTrashedItem(accountId: string, itemId: string, nameValue?: unknown) {
+  const renamed = nameValue === undefined ? null : validateItemName(nameValue)
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${accountId}::uuid FOR UPDATE`
+      const item = await tx.driveItem.findFirst({
+        where: {
+          id: itemId,
+          ownerId: accountId,
+          trashedAt: { not: null },
+          OR: [{ parentId: null }, { parent: { is: { trashedAt: null } } }],
+        },
+        select: { id: true, parentId: true, name: true, nameKey: true, kind: true },
+      })
+      if (!item) throw new HttpError(404, 'TRASH_ITEM_NOT_FOUND', 'This Trash item is unavailable.')
+      if (item.parentId) {
+        const parent = await tx.driveItem.findFirst({
+          where: { id: item.parentId, ownerId: accountId, kind: 'FOLDER', trashedAt: null },
+          select: { id: true },
+        })
+        if (!parent) {
+          throw new HttpError(
+            409,
+            'RESTORE_PARENT_UNAVAILABLE',
+            'Restore the original folder before restoring this item.',
+          )
+        }
+      }
+
+      const name = renamed?.name ?? item.name
+      const nameKey = renamed?.nameKey ?? item.nameKey
+      const conflict = await tx.driveItem.findFirst({
+        where: { ownerId: accountId, parentId: item.parentId, nameKey, trashedAt: null },
+        select: { id: true },
+      })
+      if (conflict) {
+        throw new HttpError(
+          409,
+          'NAME_IN_USE',
+          'An item with this name already exists in the original folder. Choose another name to restore it.',
+        )
+      }
+
+      const itemIds = await collectDescendantItemIds(tx, accountId, item.id, item.kind)
+      await tx.driveItem.update({
+        where: { ownerId_id: { ownerId: accountId, id: item.id } },
+        data: { name, nameKey },
+      })
+      await tx.driveItem.updateMany({
+        where: { ownerId: accountId, id: { in: itemIds } },
+        data: { trashedAt: null },
+      })
+      return { id: item.id, parentId: item.parentId, name, kind: item.kind, trashedAt: null }
+    })
+  } catch (error) {
+    if (isUniqueConflict(error)) {
+      throw new HttpError(
+        409,
+        'NAME_IN_USE',
+        'An item with this name already exists in the original folder. Choose another name to restore it.',
+      )
+    }
+    throw error
+  }
+}
+
+export async function permanentlyDeleteTrashedItem(accountId: string, itemId: string) {
+  return prisma.$transaction(async (tx) => {
+    await lockProjectQuota(tx)
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${accountId}::uuid FOR UPDATE`
+    const item = await tx.driveItem.findFirst({
+      where: {
+        id: itemId,
+        ownerId: accountId,
+        trashedAt: { not: null },
+        OR: [{ parentId: null }, { parent: { is: { trashedAt: null } } }],
+      },
+      select: { id: true, kind: true, name: true },
+    })
+    if (!item) throw new HttpError(404, 'TRASH_ITEM_NOT_FOUND', 'This Trash item is unavailable.')
+
+    const itemIds = await collectDescendantItemIds(tx, accountId, item.id, item.kind)
+    const contents = await tx.fileContent.findMany({
+      where: { itemId: { in: itemIds }, item: { ownerId: accountId } },
+      select: { objectKey: true, sizeBytes: true },
+    })
+    await enqueueObjectCleanup(
+      tx,
+      contents.map((content) => ({ objectKey: content.objectKey, sizeBytes: content.sizeBytes })),
+    )
+
+    const deleted = await tx.driveItem.deleteMany({
+      where: { ownerId: accountId, id: { in: itemIds }, trashedAt: { not: null } },
+    })
+    if (!deleted.count) throw new HttpError(404, 'TRASH_ITEM_NOT_FOUND', 'This Trash item is unavailable.')
+    return {
+      itemId: item.id,
+      deletedItems: deleted.count,
+      freedBytes: contents.reduce((total, content) => total + content.sizeBytes, 0n).toString(),
+    }
+  })
+}
+
+export async function permanentlyDeleteExpiredTrash(now = new Date()) {
+  const cutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000)
+  const expiredItems = await prisma.driveItem.findMany({
+    where: {
+      trashedAt: { lte: cutoff },
+      OR: [{ parentId: null }, { parent: { is: { trashedAt: null } } }],
+    },
+    select: { id: true, ownerId: true },
+    orderBy: { trashedAt: 'asc' },
+  })
+  let deletedItems = 0
+  let failures = 0
+  for (const item of expiredItems) {
+    try {
+      const result = await permanentlyDeleteTrashedItem(item.ownerId, item.id)
+      deletedItems += result.deletedItems
+    } catch {
+      failures += 1
+    }
+  }
+  return { deletedItems, failures }
+}
+
+export async function getStorageUsage(accountId: string) {
+  const aggregate = await prisma.fileContent.aggregate({
+    where: { item: { ownerId: accountId } },
+    _sum: { sizeBytes: true },
+  })
+  const usedBytes = aggregate._sum.sizeBytes ?? 0n
+  return {
+    usedBytes: usedBytes.toString(),
+    availableBytes: (usedBytes >= ACCOUNT_QUOTA_BYTES ? 0n : ACCOUNT_QUOTA_BYTES - usedBytes).toString(),
+    quotaBytes: ACCOUNT_QUOTA_BYTES.toString(),
+  }
+}
+
+async function collectDescendantItemIds(
+  tx: Transaction,
+  accountId: string,
+  itemId: string,
+  kind: 'FILE' | 'FOLDER',
+) {
+  const itemIds = [itemId]
+  if (kind === 'FILE') return itemIds
+  let parentIds = [itemId]
+  while (parentIds.length) {
+    const children = await tx.driveItem.findMany({
+      where: { ownerId: accountId, parentId: { in: parentIds } },
+      select: { id: true, kind: true },
+    })
+    itemIds.push(...children.map((child) => child.id))
+    parentIds = children.filter((child) => child.kind === 'FOLDER').map((child) => child.id)
+  }
+  return itemIds
 }
 
 export async function getTypeViewCounts(accountId: string) {
@@ -64,6 +312,7 @@ export async function createFolder(accountId: string, input: { name: unknown; pa
   const parentId = input.parentId === null ? null : parseUuid(input.parentId, 'parent id')
   try {
     return await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${accountId}::uuid FOR UPDATE`
       if (parentId) await requireActiveFolder(tx, accountId, parentId)
       return tx.driveItem.create({
         data: { ownerId: accountId, parentId, name, nameKey, kind: 'FOLDER' },
@@ -83,14 +332,17 @@ export async function createFolder(accountId: string, input: { name: unknown; pa
   }
 }
 
-export async function renameFolder(accountId: string, folderId: string, value: unknown) {
+export async function renameItem(accountId: string, itemId: string, value: unknown) {
   const { name, nameKey } = validateItemName(value)
-  await requireActiveFolder(prisma, accountId, folderId)
   try {
-    return await prisma.driveItem.update({
-      where: { ownerId_id: { ownerId: accountId, id: folderId } },
-      data: { name, nameKey },
-      select: { id: true, name: true, parentId: true, updatedAt: true },
+    return await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${accountId}::uuid FOR UPDATE`
+      await requireActiveItem(tx, accountId, itemId)
+      return tx.driveItem.update({
+        where: { ownerId_id: { ownerId: accountId, id: itemId } },
+        data: { name, nameKey },
+        select: { id: true, name: true, parentId: true, kind: true, updatedAt: true },
+      })
     })
   } catch (error) {
     if (isUniqueConflict(error))
@@ -100,15 +352,21 @@ export async function renameFolder(accountId: string, folderId: string, value: u
         'This name is already used in that folder. Choose another name.',
       )
     if (isNotFound(error))
-      throw new HttpError(404, 'ITEM_NOT_FOUND', 'This folder is no longer available.')
+      throw new HttpError(404, 'ITEM_NOT_FOUND', 'This item is no longer available.')
     throw error
   }
 }
 
-export async function moveItem(accountId: string, itemId: string, parentValue: unknown) {
+export async function moveItem(
+  accountId: string,
+  itemId: string,
+  parentValue: unknown,
+  nameValue?: unknown,
+) {
   if (parentValue !== null && typeof parentValue !== 'string')
     throw new HttpError(400, 'INVALID_PARENT_ID', 'Choose a valid destination folder.')
   const parentId = parentValue === null ? null : parseUuid(parentValue, 'parent id')
+  const renamed = nameValue === undefined ? null : validateItemName(nameValue)
   try {
     return await prisma.$transaction(async (tx) => {
       // Serialize hierarchy changes for one owner so simultaneous moves cannot create a cycle.
@@ -134,8 +392,12 @@ export async function moveItem(accountId: string, itemId: string, parentValue: u
       }
       return tx.driveItem.update({
         where: { ownerId_id: { ownerId: accountId, id: itemId } },
-        data: { parentId },
-        select: { id: true, name: true, parentId: true, updatedAt: true },
+        data: {
+          parentId,
+          name: renamed?.name ?? item.name,
+          nameKey: renamed?.nameKey ?? item.nameKey,
+        },
+        select: { id: true, name: true, parentId: true, kind: true, updatedAt: true },
       })
     })
   } catch (error) {
@@ -167,7 +429,7 @@ async function requireActiveFolder(
 async function requireActiveItem(client: Transaction, accountId: string, itemId: string) {
   const item = await client.driveItem.findFirst({
     where: { id: itemId, ownerId: accountId, trashedAt: null },
-    select: { id: true, parentId: true, kind: true },
+    select: { id: true, parentId: true, kind: true, name: true, nameKey: true },
   })
   if (!item) throw new HttpError(404, 'ITEM_NOT_FOUND', 'This item is no longer available.')
   return item

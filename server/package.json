@@ -7,6 +7,9 @@
   "scripts": {
     "test": "vitest run",
     "dev": "tsx watch src/index.ts",
+    "storage:dev": "node storage-dev/run-wrangler.mjs",
+    "upload:dev": "tsx src/uploads/streaming-index.ts",
+    "upload:start": "node dist/uploads/streaming-index.js",
     "build": "prisma generate && tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "typecheck": "prisma generate && tsc --noEmit",
@@ -14,6 +17,7 @@
     "db:migrate": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
+    "storage:check": "tsx src/scripts/check-object-storage.ts",
     "db:test:reset": "tsx src/scripts/reset-test-database.ts",
     "lint": "eslint .",
     "format": "prettier . --write",
@@ -24,6 +28,7 @@
   "license": "ISC",
   "type": "module",
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1188.0",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
     "argon2": "^0.45.2",
@@ -52,12 +57,15 @@
     "tsx": "^4.23.15",
     "typescript": "6.0",
     "typescript-eslint": "8.74.0",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.115.0"
   },
   "allowScripts": {
     "esbuild@0.28.2": true,
+    "esbuild@0.28.1": true,
     "prisma@7.10.1": true,
     "@prisma/engines@7.10.1": true,
-    "argon2@0.45.2": true
+    "argon2@0.45.2": true,
+    "workerd@1.20260722.1": true
   }
 }

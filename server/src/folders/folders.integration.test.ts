@@ -192,4 +192,35 @@ describe('folder API', () => {
     })
     expect(csrf).toBeTruthy()
   })
+
+  it('commits permanent Trash deletion with a durable storage cleanup job', async () => {
+    const { agent, accountId } = await signedInAgent(`cleanup-${crypto.randomUUID()}@example.test`)
+    const item = await prisma.driveItem.create({
+      data: {
+        ownerId: accountId,
+        name: 'queued-delete.bin',
+        nameKey: 'queued-delete.bin',
+        kind: 'FILE',
+        content: {
+          create: {
+            mimeType: 'application/octet-stream',
+            objectKey: `files/${accountId}/queued-delete.bin`,
+            sizeBytes: 512n,
+          },
+        },
+      },
+    })
+    const csrfToken = (await agent.get('/api/auth/csrf').expect(200)).body.csrfToken as string
+    await agent.post(`/api/items/${item.id}/trash`).set('X-CSRF-Token', csrfToken).expect(200)
+    const deletion = await agent
+      .delete(`/api/trash/${item.id}`)
+      .set('X-CSRF-Token', csrfToken)
+      .expect(200)
+
+    expect(deletion.body).toMatchObject({ itemId: item.id, deletedItems: 1, freedBytes: '512' })
+    expect(await prisma.driveItem.findUnique({ where: { id: item.id } })).toBeNull()
+    expect(
+      await prisma.storageCleanup.findUnique({ where: { objectKey: `files/${accountId}/queued-delete.bin` } }),
+    ).toMatchObject({ sizeBytes: 512n })
+  })
 })

@@ -28,7 +28,7 @@
 
   color: #202124;
   background: #f8fafd;
-  color-scheme: light dark;
+  color-scheme: light;
 
   --color-accent: #1a73e8;
   --color-border: #dadce0;
@@ -37,17 +37,16 @@
   --color-text: #202124;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color: #e3e3e3;
-    background: #131314;
+.dark {
+  color: #e3e3e3;
+  background: #131314;
+  color-scheme: dark;
 
-    --color-accent: #a8c7fa;
-    --color-border: #444746;
-    --color-muted: #a6a6a6;
-    --color-success: #81c995;
-    --color-text: #e3e3e3;
-  }
+  --color-accent: #a8c7fa;
+  --color-border: #444746;
+  --color-muted: #a6a6a6;
+  --color-success: #81c995;
+  --color-text: #e3e3e3;
 }
 
 *,
@@ -77,30 +76,43 @@ button:not(:disabled) {
   cursor: pointer;
 }
 
+*::-webkit-scrollbar-button {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  background: transparent !important;
+  -webkit-appearance: none;
+}
+
 .folder-destination-list,
-.drive-folder-list {
+.drive-folder-list,
+.upload-progress-list {
   scrollbar-width: thin;
   scrollbar-color: #52525b transparent;
 }
 
 .folder-destination-list.has-vertical-overflow,
-.drive-folder-list.has-vertical-overflow {
+.drive-folder-list.has-vertical-overflow,
+.upload-progress-list.has-vertical-overflow {
   scrollbar-gutter: stable;
 }
 
 .folder-destination-list::-webkit-scrollbar,
-.drive-folder-list::-webkit-scrollbar {
+.drive-folder-list::-webkit-scrollbar,
+.upload-progress-list::-webkit-scrollbar {
   width: 8px;
 }
 
 .folder-destination-list::-webkit-scrollbar-track,
-.drive-folder-list::-webkit-scrollbar-track {
+.drive-folder-list::-webkit-scrollbar-track,
+.upload-progress-list::-webkit-scrollbar-track {
   background: transparent;
   margin-block: 6px;
 }
 
 .folder-destination-list::-webkit-scrollbar-thumb,
-.drive-folder-list::-webkit-scrollbar-thumb {
+.drive-folder-list::-webkit-scrollbar-thumb,
+.upload-progress-list::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
   border-radius: 9999px;
   background: #52525b;
@@ -108,7 +120,8 @@ button:not(:disabled) {
 }
 
 .folder-destination-list::-webkit-scrollbar-thumb:hover,
-.drive-folder-list::-webkit-scrollbar-thumb:hover {
+.drive-folder-list::-webkit-scrollbar-thumb:hover,
+.upload-progress-list::-webkit-scrollbar-thumb:hover {
   background: #71717a;
   background-clip: content-box;
 }

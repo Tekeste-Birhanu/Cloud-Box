@@ -115,7 +115,7 @@ model OneTimeCode {
 model UploadReservation {
   id               String                  @id @default(uuid()) @db.Uuid
   userId           String                  @db.Uuid
-  parentId         String                  @db.Uuid
+  parentId         String?                 @db.Uuid
   replaceItemId    String?                 @db.Uuid
   fileName         String                  @db.VarChar(255)
   nameKey          String                  @db.VarChar(255)
@@ -130,13 +130,24 @@ model UploadReservation {
   actualBytes      BigInt?
   completedAt      DateTime?               @db.Timestamptz(6)
   user             User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  destination      DriveItem               @relation("UploadDestination", fields: [userId, parentId], references: [ownerId, id], onDelete: Cascade)
+  destination      DriveItem?              @relation("UploadDestination", fields: [userId, parentId], references: [ownerId, id], onDelete: Cascade)
   replacement      DriveItem?              @relation("UploadReplacement", fields: [userId, replaceItemId], references: [ownerId, id], onDelete: Cascade)
 
   @@unique([replaceItemId], where: raw("\"replaceItemId\" IS NOT NULL AND \"status\" IN ('ACTIVE', 'STREAMING', 'STAGED')"), map: "UploadReservation_one_live_replacement_key")
   @@index([userId, status, expiresAt], map: "UploadReservation_user_status_expiresAt_idx")
   @@index([status, expiresAt], map: "UploadReservation_status_expiresAt_idx")
   @@map("UploadReservation")
+}
+
+model StorageCleanup {
+  id          String   @id @default(uuid()) @db.Uuid
+  objectKey   String   @unique @db.VarChar(1024)
+  sizeBytes   BigInt
+  availableAt DateTime @default(now()) @db.Timestamptz(6)
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([availableAt, createdAt], map: "StorageCleanup_availableAt_createdAt_idx")
+  @@map("StorageCleanup")
 }
 
 model Session {

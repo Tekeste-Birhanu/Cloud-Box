@@ -5,6 +5,7 @@ import type { Account } from '../../types/cloudbox'
 import { AccountSettings } from '../account/AccountSettings'
 import { DriveShell } from './DriveShell'
 import { FolderBrowser } from './FolderBrowser'
+import { TrashView } from './TrashView'
 
 export function ProtectedApp({
   dark,
@@ -74,7 +75,13 @@ export function ProtectedApp({
         setDark(appearance === 'dark')
       }}
     >
-      {location.pathname === '/account' ? <AccountSettings account={account} /> : <FolderBrowser />}
+      {location.pathname === '/account' ? (
+        <AccountSettings account={account} />
+      ) : location.pathname === '/trash' ? (
+        <TrashView />
+      ) : (
+        <FolderBrowser />
+      )}
     </DriveShell>
   )
 }

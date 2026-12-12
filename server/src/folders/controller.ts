@@ -6,8 +6,13 @@ import {
   getTypeViewCounts,
   listActiveFolders,
   listFolderItems,
+  listTrashItems,
   moveItem,
-  renameFolder,
+  getStorageUsage,
+  permanentlyDeleteTrashedItem,
+  restoreTrashedItem,
+  renameItem,
+  trashItem,
 } from './service.js'
 
 export const folderController = {
@@ -28,6 +33,16 @@ export const folderController = {
     res.json({ counts })
   }) satisfies RequestHandler,
 
+  listTrash: (async (req, res) => {
+    const items = await listTrashItems(req.session.accountId!)
+    res.json({ items })
+  }) satisfies RequestHandler,
+
+  storageUsage: (async (req, res) => {
+    const usage = await getStorageUsage(req.session.accountId!)
+    res.json({ usage })
+  }) satisfies RequestHandler,
+
   create: (async (req, res) => {
     const folder = await createFolder(req.session.accountId!, {
       name: req.body?.name,
@@ -38,21 +53,39 @@ export const folderController = {
 
   rename: (async (req, res) => {
     const itemId = parseUuid(req.params.itemId, 'item id')
-    if (req.body?.kind !== undefined && req.body.kind !== 'FOLDER')
+    if (req.body?.kind !== undefined && req.body.kind !== 'FOLDER' && req.body.kind !== 'FILE')
       throw new HttpError(
         400,
         'INVALID_ITEM_KIND',
-        'Only folders can be renamed in this operation.',
+        'Choose a valid item to rename.',
       )
-    const folder = await renameFolder(req.session.accountId!, itemId, req.body?.name)
-    res.json({ folder })
+    const item = await renameItem(req.session.accountId!, itemId, req.body?.name)
+    res.json({ item })
   }) satisfies RequestHandler,
 
   move: (async (req, res) => {
     const itemId = parseUuid(req.params.itemId, 'item id')
     if (req.body?.kind !== undefined && req.body.kind !== 'FOLDER' && req.body.kind !== 'FILE')
       throw new HttpError(400, 'INVALID_ITEM_KIND', 'Choose a valid item to move.')
-    const item = await moveItem(req.session.accountId!, itemId, req.body?.parentId)
+    const item = await moveItem(req.session.accountId!, itemId, req.body?.parentId, req.body?.name)
     res.json({ item })
+  }) satisfies RequestHandler,
+
+  trash: (async (req, res) => {
+    const itemId = parseUuid(req.params.itemId, 'item id')
+    const item = await trashItem(req.session.accountId!, itemId)
+    res.json({ item })
+  }) satisfies RequestHandler,
+
+  restore: (async (req, res) => {
+    const itemId = parseUuid(req.params.itemId, 'item id')
+    const item = await restoreTrashedItem(req.session.accountId!, itemId, req.body?.name)
+    res.json({ item })
+  }) satisfies RequestHandler,
+
+  permanentlyDelete: (async (req, res) => {
+    const itemId = parseUuid(req.params.itemId, 'item id')
+    const result = await permanentlyDeleteTrashedItem(req.session.accountId!, itemId)
+    res.json(result)
   }) satisfies RequestHandler,
 }

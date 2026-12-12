@@ -7,6 +7,8 @@ import { authRouter } from './auth/routes.js'
 import { otpRouter } from './auth/otp-routes.js'
 import { verifyCsrf } from './auth/middleware.js'
 import { folderRouter } from './folders/routes.js'
+import { uploadRouter } from './uploads/routes.js'
+import { maintenanceRouter } from './maintenance/routes.js'
 import { HttpError } from './shared/http-error.js'
 
 const PgSession = connectPgSimple(session)
@@ -44,10 +46,12 @@ app.get('/health', (_req, res) => {
   res.json({ status: 'ok' })
 })
 
+app.use('/api/internal/maintenance', maintenanceRouter)
 app.use('/api', verifyCsrf)
 app.use('/api/auth', authRouter)
 app.use('/api/auth', otpRouter)
 app.use('/api', folderRouter)
+app.use('/api', uploadRouter)
 
 app.use((_req, _res, next) =>
   next(new HttpError(404, 'NOT_FOUND', 'The requested resource was not found.')),
@@ -79,7 +83,23 @@ app.use(
         .status(400)
         .json({ error: { code: 'INVALID_JSON', message: 'Check the request and try again.' } })
     }
-    console.error('Unhandled API error', error instanceof Error ? error.name : 'unknown')
+    const diagnostic = {
+      method: _req.method,
+      path: _req.path,
+      name: error instanceof Error ? error.name : 'unknown',
+      ...(typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
+        ? { code: error.code }
+        : {}),
+      ...(typeof error === 'object' && error !== null && 'meta' in error &&
+        typeof error.meta === 'object' && error.meta !== null && 'message' in error.meta &&
+        typeof error.meta.message === 'string'
+        ? { databaseError: error.meta.message }
+        : {}),
+    }
+    console.error(
+      'Unhandled API error',
+      diagnostic,
+    )
     return res.status(500).json({
       error: { code: 'INTERNAL_ERROR', message: 'Something went wrong. Please try again.' },
     })

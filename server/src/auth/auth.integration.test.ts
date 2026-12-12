@@ -315,6 +315,42 @@ describe('authentication API', () => {
         expiresAt: new Date(now.getTime() + 10 * 60_000),
       },
     })
+    const file = await prisma.driveItem.create({
+      data: {
+        ownerId: registered.body.user.id,
+        name: 'account-data.bin',
+        nameKey: 'account-data.bin',
+        kind: 'FILE',
+        content: {
+          create: {
+            mimeType: 'application/octet-stream',
+            objectKey: `files/${registered.body.user.id}/account-data.bin`,
+            sizeBytes: 42n,
+          },
+        },
+      },
+    })
+    const stagingObjectKey = `staging/${registered.body.user.id}/unfinished-upload`
+    const uploadFolder = await prisma.driveItem.findFirst({
+      where: { ownerId: registered.body.user.id, kind: 'FOLDER' },
+      select: { id: true },
+    })
+    expect(uploadFolder).toBeTruthy()
+    await prisma.uploadReservation.create({
+      data: {
+        userId: registered.body.user.id,
+        parentId: uploadFolder!.id,
+        fileName: 'unfinished.bin',
+        nameKey: 'unfinished.bin',
+        reservedBytes: 128n,
+        stagingObjectKey,
+        uploadTokenHash: createHmac('sha256', 'integration-test-upload-hmac-key')
+          .update(crypto.randomUUID())
+          .digest('hex'),
+        status: 'STREAMING',
+        expiresAt: new Date(now.getTime() + 60 * 60_000),
+      },
+    })
     const firstCsrf = (await first.agent.get('/api/auth/csrf').expect(200)).body.csrfToken as string
     const secondCsrf = (await second.agent.get('/api/auth/csrf').expect(200)).body
       .csrfToken as string
@@ -357,5 +393,15 @@ describe('authentication API', () => {
       .expect(200)
       .expect(({ body }) => expect(body.authenticated).toBe(false))
     expect(await prisma.user.findUnique({ where: { id: registered.body.user.id } })).toBeNull()
+    const queuedCleanup = await prisma.storageCleanup.findMany({
+      where: { objectKey: { in: [`files/${registered.body.user.id}/account-data.bin`, stagingObjectKey] } },
+    })
+    expect(queuedCleanup).toHaveLength(2)
+    expect(queuedCleanup.find((job) => job.objectKey === `files/${registered.body.user.id}/account-data.bin`))
+      .toMatchObject({ sizeBytes: 42n })
+    const stagingCleanup = queuedCleanup.find((job) => job.objectKey === stagingObjectKey)
+    expect(stagingCleanup?.sizeBytes).toBe(128n)
+    expect(stagingCleanup!.availableAt.getTime()).toBeGreaterThan(Date.now())
+    expect(await prisma.driveItem.findUnique({ where: { id: file.id } })).toBeNull()
   })
 })

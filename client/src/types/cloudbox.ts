@@ -27,6 +27,6 @@ export type DriveItem = {
 
 export type Dialog =
   | { type: 'create' }
-  | { type: 'rename'; folder: Folder }
+  | { type: 'rename'; item: DriveItem }
   | { type: 'move'; item: DriveItem }
   | { type: 'delete-account' }

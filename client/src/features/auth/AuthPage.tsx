@@ -78,7 +78,9 @@ export function AuthPage({
       setError(
         requestError instanceof Error
           ? requestError.message
-          : 'Something went wrong. Please try again.',
+          : isRegister
+            ? 'We couldn’t create your account. Please try again.'
+            : 'We couldn’t sign you in. Please try again.',
       )
     } finally {
       submitInFlight.current = false

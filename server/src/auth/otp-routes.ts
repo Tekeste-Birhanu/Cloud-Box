@@ -2,6 +2,8 @@ import argon2 from 'argon2'
 import { Router } from 'express'
 import { prisma } from '../config/database.js'
 import { HttpError } from '../shared/http-error.js'
+import { enqueueObjectCleanup } from '../storage/cleanup.js'
+import { lockProjectQuota } from '../storage/quota-lock.js'
 import { makeOneTimeCode, matchesOneTimeCode, sendVerificationCode } from './email.js'
 import { requireAccount } from './middleware.js'
 import {
@@ -325,11 +327,34 @@ otpRouter.post(
     }
     const now = new Date()
     const deleted = await prisma.$transaction(async (tx) => {
+      await lockProjectQuota(tx)
+      const lockedUser = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "User" WHERE "id" = ${userId}::uuid FOR UPDATE
+      `
+      if (!lockedUser.length) return false
       const consumed = await tx.oneTimeCode.updateMany({
         where: { id: record.id, status: 'PENDING', expiresAt: { gt: now } },
         data: { status: 'CONSUMED', consumedAt: now },
       })
       if (consumed.count !== 1) return false
+
+      const contents = await tx.fileContent.findMany({
+        where: { item: { ownerId: userId } },
+        select: { objectKey: true, sizeBytes: true },
+      })
+      const reservations = await tx.uploadReservation.findMany({
+        where: { userId, status: { not: 'COMPLETED' } },
+        select: { stagingObjectKey: true, reservedBytes: true, status: true },
+      })
+      const activeUploadGraceEnd = new Date(now.getTime() + 3 * 60 * 60 * 1000)
+      await enqueueObjectCleanup(tx, [
+        ...contents.map(({ objectKey, sizeBytes }) => ({ objectKey, sizeBytes })),
+        ...reservations.map(({ stagingObjectKey, reservedBytes, status }) => ({
+          objectKey: stagingObjectKey,
+          sizeBytes: reservedBytes,
+          availableAt: ['ACTIVE', 'STREAMING', 'STAGED'].includes(status) ? activeUploadGraceEnd : now,
+        })),
+      ])
       await tx.$executeRaw`DELETE FROM "session" WHERE sess->>'accountId' = ${userId}`
       await tx.user.delete({ where: { id: userId } })
       return true

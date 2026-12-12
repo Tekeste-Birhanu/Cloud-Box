@@ -1,6 +1,6 @@
 # CloudBox
 
-CloudBox is an in-development personal cloud storage app. M2 covers authentication, account recovery, settings, and folders. File uploads and storage are not implemented yet.
+CloudBox is an in-development personal cloud storage app. The codebase includes account and folder flows, file uploads and management, and Trash recovery. See `docs/TASKS.md` for remaining reliability checks, download and preview work, and deployment tasks.
 
 ## Requirements
 
@@ -16,16 +16,40 @@ CloudBox is an in-development personal cloud storage app. M2 covers authenticati
    docker compose up -d db
    ```
 
-3. Install dependencies, apply migrations, and start the API:
+3. Start the local R2 S3-compatible endpoint in another terminal:
 
    ```powershell
    cd server
    npm ci
+   npm run storage:dev
+   ```
+
+   Wrangler serves the local `cloudbox-dev` bucket at `http://127.0.0.1:8787/cdn-cgi/local/r2/s3`. Its test-only credentials are in `.env`; local objects persist under `server/.wrangler/state`. This endpoint is experimental and is for development only.
+
+4. In another server terminal, start the upload streaming service:
+
+   ```powershell
+   cd server
+   npm run upload:dev
+   ```
+
+   It listens on `http://127.0.0.1:3001`. Keep Wrangler and the upload service running while developing.
+
+   In another server terminal, confirm the API can reach the bucket:
+
+   ```powershell
+   npm run storage:check
+   ```
+
+5. Apply migrations and start the API:
+
+   ```powershell
+   cd server
    npm run db:migrate
    npm run dev
    ```
 
-4. In another terminal, start the client:
+6. In another terminal, start the client:
 
    ```powershell
    cd client
@@ -55,4 +79,5 @@ The reset command is restricted to local `cloudbox_test` on port `5434`.
 - [Requirements](docs/PRD.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [API](docs/API.md)
+- [Deployment operations](docs/DEPLOYMENT.md)
 - [Tasks](docs/TASKS.md)

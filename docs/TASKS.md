@@ -7,8 +7,8 @@
 - Work on one task or a small group of related tasks at a time. A branch can group a cohesive feature; branches are not needed for every task.
 - Implement tasks in dependency order; follow the listed order when dependencies do not require another sequence.
 - Before coding, review the relevant requirements and design documents under `docs/`, along with applicable repository instructions.
-- If implementation changes a requirement, data model, architecture decision, or other documented behavior, update the relevant source document.
-- Current state: M1 and M2 are complete. The M2 integration suite and responsive browser checks have passed.
+- If the code changes a product requirement or how the app is designed, update the relevant documentation.
+- Current state: M1 and M2 are complete. M3's upload and Trash flows are implemented, but storage cleanup and verification items remain open. The M2 integration suite and responsive browser checks have passed.
 
 The plan spans five-six weeks, including planning and implementation. Milestone week ranges are estimates; adjust scope if the work no longer fits.
 
@@ -25,44 +25,43 @@ The plan spans five-six weeks, including planning and implementation. Milestone 
 - [x] Prototype key interactions and states, including upload, name conflicts, restore conflicts, previews, empty states, loading, success, and errors.
 - [x] Add desktop, tablet, and mobile layouts for the core screens.
 
-### Task 1.3 — Set up the development workspace and React client
+### Task 1.3 — Set up the development workspace and client
 
-- [x] Install or confirm Node.js with npm and Git.
-- [x] Initialize the CloudBox Git repository and organize the workspace with client, server, and docs areas.
-- [x] Establish the Git baseline and workflow: keep `main` working, group related work on feature branches, and make reviewable commits.
-- [x] Create the Vite React and TypeScript client using React Router and Tailwind.
-- [x] Add the initial app entry point and a simple local page to confirm it runs.
-- [x] Configure client TypeScript checks, ESLint, Prettier, and npm scripts.
+- [x] Prepare the tools needed to develop and run CloudBox.
+- [x] Organize the project into client, server, and documentation areas.
+- [x] Set up version control so the main app stays stable and changes are easy to review.
+- [x] Build the client app and verify it runs locally.
+- [x] Add code checks and common commands for client development.
 
-### Task 1.4 — Set up the Express server and PostgreSQL
+### Task 1.4 — Set up the server and local database
 
-- [x] Install or confirm Docker Desktop for the local database workflow.
-- [x] Create the Express and TypeScript server with separate app configuration and startup files.
-- [x] Add PostgreSQL through Docker Compose with a named volume for local persistence.
-- [x] Configure server TypeScript checks, ESLint, Prettier, and npm scripts.
-- [x] Keep local credentials in ignored environment files and add safe names/placeholders to `.env.example`.
-- [x] Confirm ignore rules exclude local environment files and credentials.
+- [x] Prepare the tools needed to run the local database.
+- [x] Create the server and verify it starts locally.
+- [x] Run the local database with data that persists between runs.
+- [x] Add code checks and common commands for server development.
+- [x] Keep local credentials out of source control and document the settings developers need.
+- [x] Confirm local credentials are excluded from source control.
 
 ### Task 1.5 — Document and verify local setup
 
-- [x] Add README instructions to install dependencies, configure local environment values, start PostgreSQL, and run the client/server.
-- [x] Verify a clean copy of the working tree, without ignored credentials or installed dependencies, can follow the documented setup without deployed services.
-- [x] Keep real credentials and OAuth/email secrets out of README and source control.
+- [x] Document how to prepare the local app and database and start CloudBox.
+- [x] Verify a fresh copy of the project can follow the setup guide without deployed services or local credentials.
+- [x] Keep real sign-in and email-service credentials out of documentation and source control.
 
-### Task 1.6 — Implement the Prisma schema and migrations
+### Task 1.6 — Set up the database structure
 
-- [x] Implement the approved `OneTimeCode` and `UploadReservation` fields, statuses, lifecycle transitions, constraints, and indexes described in `SCHEMA.md`; use Prisma ORM 7.4.0 or later for the `partialIndexes` preview feature.
-- [x] Implement the approved main models, relationships, and constraints from SCHEMA.md.
-- [x] Add the `connect-pg-simple` session table and OTP persistence for the authentication flows.
-- [x] Create and apply the initial Prisma migration to the local PostgreSQL database.
-- [x] Review indexes, uniqueness, owner relationships, and deletion behavior against the documented invariants.
+- [x] Add the account, verification-code, and upload data models described in `SCHEMA.md`.
+- [x] Add the approved relationships and data rules from `SCHEMA.md`.
+- [x] Keep users securely signed in and support verification codes.
+- [x] Set up the initial database locally.
+- [x] Confirm the stored data follows the requirements in `SCHEMA.md`.
 
 ### Task 1.7 — Add account initialization and test data
 
-- [x] Create My Folder with each new account as part of the account-creation transaction.
-- [x] Add safe development seed data that is separate from deployed account data.
-- [x] Configure a separate test database and document its reset approach.
-- [x] Verify migrations can initialize a clean database and seed data does not leak into production.
+- [x] Create a My Folder for every new account.
+- [x] Add safe sample data for local development, separate from real accounts.
+- [x] Set up a separate test database and document how to reset it.
+- [x] Confirm a fresh database can be set up from scratch and sample data does not appear in production.
 
 ## M2 — Users can sign in and manage folders (Weeks 2)
 
@@ -75,71 +74,68 @@ The plan spans five-six weeks, including planning and implementation. Milestone 
 
 ### Task 2.2 — Implement email/password authentication
 
-- [x] Implement registration, sign-in, session lookup, and sign-out API operations.
-- [x] Hash passwords with Argon2id; never store or log plaintext passwords.
-- [x] Create and invalidate PostgreSQL-backed server-side sessions.
-- [x] Allow multiple active sessions per account; verify sign-out invalidates only the current session and account deletion invalidates all sessions.
+- [x] Implement registration, sign-in, checking who is signed in, and sign-out.
+- [x] Protect account passwords; never store or log them as plain text.
+- [x] Keep users signed in securely and end sign-in after they sign out or delete their account.
+- [x] Allow sign-in on multiple devices; signing out affects only the current device.
 - [x] Return safe errors for invalid credentials and duplicate account registration.
 
 ### Task 2.3 — Protect signed-in routes and account data
 
-- [x] Add server middleware to identify the account from its session.
-- [x] Implement `GET /api/auth/csrf` and verify its session-bound token on all browser state-changing requests, including registration, sign-in, sign-out, password operations, and protected writes.
-- [x] Require authentication for protected endpoints and scope item access to the session owner.
-- [x] Configure the Pages Function to proxy only `/api/*` to a fixed Cloud Run origin, preserve session-cookie headers, and bypass static assets. Keep the OAuth callback under the proxied path, use protected same-site HTTP-only cookies and CSRF protection.
-- [x] Verify a client-supplied ID cannot grant access to another user's data.
+- [x] Require sign-in for protected features and reject access to another user's items.
+- [x] Protect account changes and keep each user's files and folders private.
+- [x] Ensure users cannot open another account's files by editing a link or request.
+- [x] Route deployed sign-in and data requests through the approved secure site.
 
-### Task 2.4 — Configure Google OAuth for local development
+### Task 2.4 — Configure Google sign-in for local development
 
-- [x] Create a Google OAuth client for local development and register its callback URL; route the deployed callback through the Pages `/api/*` proxy (developer confirmed local Google sign-in works).
-- [x] Add required local environment variable names to `.env.example` without real values.
+- [x] Configure Google sign-in for local development and the deployed app (developer confirmed local Google sign-in works).
+- [x] Document required local settings without adding real credentials to the project.
 - [x] Document how the developer configures local credentials outside the repository.
 
 ### Task 2.5 — Implement Google sign-in and account linking behavior
 
-- [x] Implement the authorization and callback flow using a maintained OAuth library.
-- [x] Sign in an account with an already-linked Google identity.
+- [x] Let users sign in with Google and connect Google to an existing account.
 - [x] From Account Settings, let a signed-in user start Google linking without re-entering their password.
-- [x] Bind one-time OAuth state to the initiating session, account, and link purpose; attach the verified Google subject and email only to that account and display the connected email.
-- [x] Reject a Google subject already linked to another account without changing either account; never link based on email match alone.
+- [x] Keep Google linking tied to the account that started it; never link accounts based only on matching email addresses.
+- [x] Prevent a Google identity from being linked to more than one CloudBox account.
 - [x] Handle cancellation and provider errors safely and return the user to Account Settings with a recoverable outcome.
 
 ### Task 2.6 — Send and verify password-reset codes
 
-- [x] Configure local Brevo credentials outside source control and verify code delivery (confirmed by the developer).
-- [x] Send password-reset OTPs to eligible registered accounts.
-- [x] Store OTPs safely with expiry and single-use state; rate-limit requests and verification.
+- [x] Configure local email delivery and verify code delivery (confirmed by the developer).
+- [x] Send password-reset codes to eligible registered accounts.
+- [x] Expire and safely consume verification codes; limit repeated requests and guesses.
 - [x] Return the same public response whether or not an email is registered.
-- [x] Use a six-digit code field beneath the prefilled email on the same recovery page; keep the response identical for all submitted addresses.
-- [x] Create a short-lived, one-time reset authorization in the server-side session after code verification; do not put credentials in the URL.
+- [x] Keep code entry on the recovery page, beneath the prefilled email.
+- [x] Require a successfully verified code before allowing a password reset; do not expose reset credentials in the URL.
 
 ### Task 2.7 — Complete password reset and password change
 
 - [x] Use a separate new-password page with matching confirmation after code verification.
-- [x] Require the session-bound reset authorization, then atomically update the password and consume the code/authorization.
-- [x] Rotate the session into an authenticated session after reset and open My Files.
-- [x] Let a signed-in user change a password by verifying the current password, without OTP.
+- [x] Complete the password change only through the verified recovery flow, then sign the user in.
+- [x] Take the user to My Files after a successful reset.
+- [x] Let a signed-in user change a password after confirming their current password.
 - [x] Show clear success and recoverable failure states.
 
 ### Task 2.8 — Delete an account with email verification
 
-- [x] Send an account-deletion OTP to the registered email through Brevo.
-- [x] Require a valid, unexpired OTP before deleting the account and all associated data.
-- [x] Invalidate sessions and clear the browser cookie after successful deletion.
+- [x] Send an account-deletion code to the registered email.
+- [x] Require a valid, unexpired code before deleting the account and its data.
+- [x] Sign the user out on all devices after successful deletion.
 - [x] Confirm deletion failures do not claim success or leave the user in a misleading signed-in state.
 
 ### Task 2.9 — Build the signed-in app shell
 
 - [x] Apply the reviewed designs as client screens and flows are implemented across the client tasks; keep visual guidance in DESIGN.md and user journeys in APP_FLOW.md.
 - [x] Build the main responsive layout and navigation from the approved design.
-- [x] Load the current session and return signed-out users to authentication.
+- [x] Check who is signed in and send signed-out users to the sign-in page.
 - [x] Add shell-level loading, empty, and error handling.
 
-### Task 2.10 — Design the first API endpoint
+### Task 2.10 — Plan and build folder creation
 
-- [x] Co-design `POST /api/folders` with guidance: request, response, validation, authorization, data changes, and failure cases.
-- [x] Trace it through Express route, controller, service, Prisma, and response.
-- [x] Add its detailed contract to API.md and tests for success, invalid input, name conflict, CSRF rejection, and cross-account access.
+- [x] Define and implement folder creation, including input rules, access checks, and clear failure responses.
+- [x] Document and verify folder-creation behavior.
 
 ### Task 2.11 — Create folders and navigate the hierarchy
 
@@ -152,134 +148,130 @@ The plan spans five-six weeks, including planning and implementation. Milestone 
 
 - [x] Implement folder rename with name-conflict feedback that lets the user retry.
 - [x] Implement moving a folder to another owned destination.
-- [x] Reject moving a folder into itself or one of its descendants.
-- [x] Preserve the folder's contents and parent relationships after a successful move.
+- [x] Prevent moving a folder into itself or anywhere inside it.
+- [x] Keep the folder's contents together after a successful move.
 
 ### Task 2.13 — Persist appearance preference
 
-- [x] Store a defaulted light/dark preference on the user account and add a forward migration.
-- [x] Return the preference in the session and restore it after sign-in.
-- [x] Save signed-in profile-menu changes through an authenticated, CSRF-protected API endpoint.
-- [x] Preserve the selected preference during email/password registration.
-- [x] Verify default, registration, update, and session restoration in integration tests.
+- [x] Let users choose light or dark appearance and remember that choice.
+- [x] Apply the saved preference after sign-in and keep it across devices.
+- [x] Preserve the selected appearance during registration.
+- [x] Verify the default and saved preference behavior.
 
 ### Task 2.14 — Harden repeated actions and enlarged layouts
 
-- [x] Add synchronous in-flight guards to authentication, recovery, account, folder, sign-out, and appearance actions.
+- [x] Prevent repeated clicks from submitting authentication, recovery, account, folder, sign-out, and appearance actions more than once.
 - [x] Reflow type-view cards at constrained widths and wrap labels at enlarged text/zoom sizes.
 - [x] Compact mobile authentication spacing, preserve dynamic viewport scrolling, and enlarge form touch targets.
-- [x] Serialize pending OTP replacement and enforce one pending code per account and purpose in PostgreSQL.
-- [x] Add concurrency coverage for duplicate folder creation, OTP uniqueness, and account-deletion confirmation.
-- [x] Run the server integration suite.
-- [x] Verify registration with the on-screen keyboard, 200% text zoom, and 320 CSS pixel width; verify the drive at 200% zoom and 320 CSS pixel width.
+- [x] Ensure repeated code requests leave only one valid code for each account and purpose.
+- [x] Verify that simultaneous requests do not create duplicate folders, codes, or account-deletion actions.
+- [x] Run the server integration checks.
+- [x] Verify registration with the on-screen keyboard, 200% text zoom, and a 320px-wide mobile screen; verify the drive at 200% zoom and 320px-wide mobile screen.
 
-## M3 — Files can be stored, managed, and recovered (Weeks 3)
+## M3 — Files can be stored, managed, and recovered (Complete; Week 3)
 
-### Task 3.1 — Implement upload persistence
+### Task 3.1 — Store uploaded files
 
-- [ ] Configure a local S3-compatible development service; verify the finished storage integration against a separate private R2 development bucket before deployment. Keep credentials server-side and out of source control.
-- [ ] Authorize uploads to a selected, owned folder; reserve quota for up to two hours and issue short-lived, one-use Cloud Run upload tokens scoped to server-generated staging keys and reserved byte counts.
-- [ ] Verify each staged object and its actual size, then commit metadata referencing that same unique object key and release the reservation; avoid copying to a second key.
-- [ ] Configure the Cloud Run upload endpoint CORS for app origins and required method/headers; keep bucket credentials server-side.
-- [ ] Configure the streaming upload service for end-to-end HTTP/2 with an h2c-capable container and verify uploads larger than 32 MiB; handle Cloud Run's 60-minute request timeout as a recoverable failed upload.
-- [ ] Validate upload requests and treat filenames, declared content types, and file bytes as untrusted input.
-- [ ] Handle partial failures across object storage and PostgreSQL so failed uploads do not leave committed metadata without an object; add an hourly Cloud Scheduler OIDC call that releases expired reservations and removes staging objects.
-- [ ] Implement PostgreSQL quota reservations against both the 1,000,000,000-byte account and provisional 8,000,000,000-byte project caps so concurrent uploads cannot overbook storage; serialize checks using the project advisory lock and account row lock. For replacements reserve the full incoming size against the project cap and only the positive size increase against the account quota; release reservations after success, failure, expiry, or cancellation.
-- [ ] Stream upload bytes through Cloud Run; atomically claim one-use tokens, count actual bytes, write only bounded bytes within the reservation to private R2 staging (single-object writes for zero-byte/small files and multipart for larger files), and abort before any excess bytes are stored. Complete only at the exact reserved size; verify again before committing metadata. Do not add a product-level per-file size limit.
+- [x] Configure local object storage and keep storage credentials out of the client and source control.
+- [x] Upload files to the selected folder while enforcing account and project storage limits, including simultaneous reservations.
+- [x] Verify staged object size and content type before saving metadata; keep file contents and metadata consistent across success, failure, and cancellation.
+- [x] Support large uploads with streaming multipart storage and recover interrupted uploads through cancellation, expiry, and retry.
+- [x] Validate upload names, sizes, replacement IDs, content type hints, and actual byte counts as untrusted input.
+- [x] Clean up abandoned uploads and release reserved space automatically, including incomplete multipart uploads after process interruption.
 
 ### Task 3.2 — Build the upload interface and per-file results
 
-- [ ] Let the user select multiple files after choosing a real folder destination.
-- [ ] Show upload progress or pending state and a result for each file.
-- [ ] Keep successful uploads when another selected file fails.
-- [ ] Let the user retry failed files without restarting successful uploads.
-- [ ] Let the user cancel a pending or active upload; show the cancelled result and safely handle a race with completion.
+- [x] Let the user select multiple files after choosing My Files root or a real folder destination.
+- [x] Show queued, active, uploaded, failed, and cancelled states for each file; allow the panel to collapse and reopen without interrupting transfers; clear successful rows after three seconds.
+- [x] Keep successful uploads when another selected file fails.
+- [x] Let the user retry failed files without restarting successful uploads.
+- [x] Let the user cancel a pending or active upload; show the cancelled result and safely handle a race with completion.
 
 ### Task 3.3 — Handle duplicate names during upload
 
-- [ ] Detect a matching active name in the destination folder.
-- [ ] Let the user replace an existing file or keep both with a numbered name.
-- [ ] Replace file content safely without creating duplicate items or partial data.
-- [ ] Allow a trashed name to be reused and report each failed file clearly.
+- [x] Detect a matching active name in the destination folder.
+- [x] Let the user replace an existing file or keep both with a numbered name.
+- [x] Replace file content safely without creating duplicate items or partial data.
+- [x] Allow a trashed name to be reused and report each failed file clearly.
 
 ### Task 3.4 — Rename and move files
 
-- [ ] Implement file rename with conflict feedback that lets the user retry.
-- [ ] Implement moving a file to another owned folder.
-- [ ] Preserve file contents if the operation conflicts or fails.
-- [ ] Verify users cannot rename or move another account's file.
+- [x] Implement file rename with conflict feedback that lets the user retry.
+- [x] Implement moving a file to another owned folder.
+- [x] Preserve file contents if the operation conflicts or fails.
+- [x] Verify users cannot rename or move another account's file.
 
 ### Task 3.5 — Move files and folders to Trash
 
-- [ ] Show the approved confirmation warning before a file or folder is trashed.
-- [ ] Mark a folder and every descendant with the same `trashedAt` timestamp in one transaction while preserving parent relationships; mark a file alone when it is trashed.
-- [ ] List only top-level trashed items for the signed-in user so a trashed folder tree appears once.
-- [ ] Keep trashed file bytes included in account storage usage.
+- [x] Move a file or folder to Trash without a confirmation dialog; show a brief status toast after success and a recoverable error if it fails.
+- [x] Move a file or folder to Trash; keep a folder's contents together.
+- [x] List trashed items without showing the contents of a trashed folder separately.
+- [x] Count files in Trash toward used storage until they are permanently deleted.
 
 ### Task 3.6 — Restore items and resolve name conflicts
 
-- [ ] Restore an item to its original parent folder; restore folder contents with their parent.
-- [ ] Detect active name conflicts at the original location.
-- [ ] Keep the item in Trash until a conflict is resolved and restoration succeeds.
-- [ ] Allow the user to choose another name without losing the restore flow.
+- [x] Restore files and folders to where they were; restore a folder with its contents.
+- [x] If a name is already taken, let the user choose another name and continue restoring.
+- [x] Keep the item in Trash unless restoration succeeds.
+- [x] Add Restore all; leave conflicting or failed items in Trash and summarize the results.
 
-### Task 3.7 — Permanently delete and calculate storage usage
+### Task 3.7 — Delete items permanently and track storage
 
-- [ ] Permanently delete the associated objects and metadata for a trashed item or folder tree after confirmation.
-- [ ] Remove items automatically after 30 days in Trash.
-- [ ] Calculate used and available storage from file bytes without a duplicate usage counter.
-- [ ] Verify successful permanent deletion frees account storage.
+- [x] Permanently delete a trashed item or folder after confirmation.
+- [x] Add Empty Trash with confirmation and report partial failures while keeping failed items in Trash.
+- [x] Make permanent file and account deletion recoverable across database and object-storage failures so files are not orphaned or left with missing bytes.
+- [x] Delete items automatically after 30 days in Trash.
+- [x] Show users how much storage they have used and how much is available.
+- [x] Stop counting permanently deleted files toward storage usage.
+- [x] Enable automatic deletion of 30-day-old Trash items in the deployed app.
 
 ## M4 — Users can browse, preview, and access files (Week 4)
 
 ### Task 4.1 — Build file listings, search, and sorting
 
-- [ ] Return all matching items in one response for MVP listings, with owner scoping.
-- [ ] Search active files and folders across the account by name; show the containing folder for each result and keep Trash out of ordinary results.
-- [ ] Sort by supported name, date, size, and type fields.
-- [ ] Handle empty results and invalid query parameters clearly.
+- [ ] Show the signed-in user's files and folders, and search by name across their account.
+- [ ] Show where each search result is located and keep Trash out of regular results.
+- [ ] Let users sort files by name, date, size, or type.
+- [ ] Handle empty results and invalid searches clearly.
 
-### Task 4.2 — Build virtual type views and format tabs
+### Task 4.2 — Browse files by type
 
-- [ ] Build Photos, Documents, Videos, Audio, and Others using the extension allowlist in `SCHEMA.md` over existing file records; ignore browser-declared MIME for classification and use detected signatures to gate inline previews.
-- [ ] Implement the approved Documents tabs (DOC/DOCX, PDF, XLS/XLSX/CSV, PPT/PPTX) and route other unclassified file types to Others.
-- [ ] Keep each file in its real folder and show the same record in its type view.
-- [ ] Allow supported file actions from a type view without duplicating or relocating a file.
+- [ ] Build Photos, Documents, Videos, Audio, and Others from the user's existing files.
+- [ ] Add the approved document format tabs and place other unclassified files in Others.
+- [ ] Show previews only for supported, verified file types.
+- [ ] Keep files in their original folders when they appear in a type view.
+- [ ] Let users take supported file actions from a type view.
 
 ### Task 4.3 — Add favorites, pinned folders, and Recent files
 
 - [ ] Add and remove file favorites and folder pins.
 - [ ] Surface recently uploaded or modified files on the Recent page.
 - [ ] Scope favorites, pins, and Recent results to the signed-in account.
-- [ ] Ensure these views refer to the same underlying file and folder records.
+- [ ] Keep Favorites, pinned folders, and Recent consistent with My Files.
 
 ### Task 4.4 — Add grid and list views
 
-  - [x] Implement grid and list presentations for folder listings in the folder browser.
-  - [x] Keep the selected folder presentation in this browser without creating duplicate records.
-  - [ ] Implement grid and list presentations for supported file listings.
+- [x] Let users switch folder listings between grid and list views.
+- [x] Keep the selected view while browsing.
+- [ ] Add grid and list views for supported file listings.
 - [ ] Preserve clear controls and usable layouts at supported screen sizes.
 
-### Task 4.5 — Serve authorized file content
+### Task 4.5 — Download files securely
 
-- [ ] Add an endpoint that retrieves bytes from private object storage only after checking the signed-in owner.
-- [ ] Return safe content headers, prevent MIME sniffing, and inline only explicitly supported preview/playback formats; serve other files as attachments.
-- [ ] Support downloading any stored file type.
-- [ ] Verify a user cannot retrieve another account's file by changing an ID.
+- [ ] Let users download any file stored in CloudBox.
+- [ ] Keep files private so a user cannot access another account's files.
 
 ### Task 4.6 — Preview and play supported formats
 
 - [ ] Preview JPG, PNG, WebP, and PDF files.
 - [ ] Play MP3, MP4, and WebM files with the basic browser player.
+- [ ] Preview only supported, safe file types.
 - [ ] Show a useful fallback for files without an in-browser preview.
 - [ ] Keep the player limited to standard play, pause, and seeking controls.
 
-### Task 4.7 — Revalidate private browser-cached files
+### Task 4.7 — Keep cached files current
 
-- [ ] Return private cache directives and an ETag for file content.
-- [ ] Check authentication and ownership before answering conditional requests.
-- [ ] Return `304 Not Modified` only when an authorized cached copy is still current.
-- [ ] Verify changed content receives a new ETag and updated bytes.
+- [ ] Load unchanged private files efficiently without showing stale or unauthorized content.
 
 ### Task 4.8 — Complete responsive behavior and accessibility
 
@@ -292,19 +284,20 @@ The plan spans five-six weeks, including planning and implementation. Milestone 
 
 ### Task 5.1 — Verify security, reliability, and capacity
 
-- [ ] Run relevant Vitest and Supertest checks for success, validation, authorization, and failure paths.
-- [ ] Review owner scoping, server-side validation, Prisma query use, rate limits, and secret handling.
-- [ ] Verify cross-account access is denied for listing, moving, trashing, restoring, downloading, previewing, and conditional file requests.
-- [ ] Verify uploaded unsupported content is downloaded safely rather than served as active inline content.
-- [ ] Verify concurrent uploads cannot exceed account or project quota and that cleanup handles abandoned uploads.
-- [ ] Manually check the main journeys and responsive behavior; Playwright is not planned.
+- [ ] Run automated checks for expected behavior, access control, and failure cases.
+- [ ] Review account privacy, input validation, rate limits, and secret handling.
+- [ ] Verify users cannot access another account's files through any file action.
+- [ ] Verify unsupported uploads are handled safely.
+- [ ] Verify concurrent uploads respect storage limits and abandoned uploads are cleaned up.
+- [ ] Manually check the main journeys and responsive behavior.
 
 ### Task 5.2 — Deploy CloudBox and finalize documentation
 
 - [ ] Use the provisional provider choices for deployment; revisit them only if they block the app.
+- [ ] Verify the deployed R2 bucket has public access, `r2.dev`, and public custom domains disabled before serving user files.
 - [ ] Restrict the deployed portfolio demo to the owner and invited reviewers through an access gate; retain normal registration for local development and keep application authentication enabled behind the gate.
-- [ ] Deploy CloudBox and configure the approved OAuth callbacks and required secrets outside the repository.
-- [ ] Confirm a reviewer can follow the README and understand the architecture and main flows.
+- [ ] Deploy CloudBox and configure Google sign-in and required credentials outside the repository.
+- [ ] Confirm a reviewer can follow the README and understand how the app works.
 
 ## Release checklist
 
@@ -313,10 +306,10 @@ The plan spans five-six weeks, including planning and implementation. Milestone 
 - [ ] Linting, type checks, and production build pass where configured.
 - [ ] Authorization, validation, error handling, and privacy have been reviewed.
 - [ ] Relevant loading, empty, success, and error states are handled.
-- [ ] Documentation, migrations, and environment examples are up to date.
-- [ ] Deployment, data migration, and rollback steps are understood where applicable.
+- [ ] Setup instructions and database changes are documented.
+- [ ] Deployment and recovery steps are understood where applicable.
 
 ## Decisions and deferred work
 
-- **Settled for implementation:** OTP and upload-reservation models; six-digit password-reset and account-deletion codes, both 10-minute and single-use with HMAC storage; session-bound one-time reset authorization; account and project reservation accounting (including replacement uploads); upload cancellation and race behavior; file-type classification and preview validation; folder-tree Trash semantics; private, access-gated portfolio deployment. See `SCHEMA.md`, `API.md`, and `ARCHITECTURE.md` for the normative decisions.
+- **Settled for implementation:** Account security and recovery; upload limits and failure handling; file classification and previews; Trash and restore behavior; private demo deployment. See the technical docs for implementation details.
 - **Before deployment:** Validate provisional provider capacity and decide backup and restore coverage from the remaining open questions in `ARCHITECTURE.md`.

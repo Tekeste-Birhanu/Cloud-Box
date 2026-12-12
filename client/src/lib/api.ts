@@ -1,3 +1,15 @@
+export class ApiError extends Error {
+  readonly status: number
+  readonly code?: string
+
+  constructor(message: string, status: number, code?: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
+  }
+}
+
 export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const method = (init.method ?? 'GET').toUpperCase()
   const headers = new Headers(init.headers)
@@ -13,8 +25,10 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   if (response.status === 204) return undefined as T
   const payload = await response.json().catch(() => null)
   if (!response.ok)
-    throw new Error(
-      payload?.error?.message || 'CloudBox could not complete that request. Try again.',
+    throw new ApiError(
+      payload?.error?.message || 'We couldn’t complete that action. Please try again.',
+      response.status,
+      payload?.error?.code,
     )
   return payload as T
 }

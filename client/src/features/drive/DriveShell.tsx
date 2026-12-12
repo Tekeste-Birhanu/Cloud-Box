@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { AutoDismissStatus } from '../../components/AutoDismissStatus'
@@ -6,12 +6,14 @@ import {
   ClockIcon,
   FolderIcon,
   MenuIcon,
+  PlusIcon,
   SearchIcon,
   StarIcon,
   TrashIcon,
 } from '../../components/icons'
 import { request } from '../../lib/api'
 import type { Account } from '../../types/cloudbox'
+import { DriveActionContext } from './DriveActionContext'
 
 export function DriveShell({
   account,
@@ -26,12 +28,21 @@ export function DriveShell({
 }) {
   const navigate = useNavigate()
   const location = useLocation()
+  const isTrash = location.pathname === '/trash'
   const [navOpen, setNavOpen] = useState(false)
   const [accountMenu, setAccountMenu] = useState(false)
   const [logoutError, setLogoutError] = useState('')
   const [appearanceError, setAppearanceError] = useState('')
   const [appearanceBusy, setAppearanceBusy] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [openNewMenu, setOpenNewMenu] = useState<(() => void) | null>(null)
+  const registerNewMenuHandler = useCallback((handler: (() => void) | null) => {
+    setOpenNewMenu(() => handler)
+  }, [])
+  const driveActionContext = useMemo(
+    () => ({ registerNewMenuHandler, openNewMenu }),
+    [registerNewMenuHandler, openNewMenu],
+  )
   const logoutInFlight = useRef(false)
   const appearanceInFlight = useRef(false)
   const sidebarRef = useRef<HTMLElement>(null)
@@ -112,11 +123,16 @@ export function DriveShell({
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setAccountMenu(false)
     }
+    const closeWhenHidden = () => {
+      if (document.hidden) setAccountMenu(false)
+    }
     document.addEventListener('pointerdown', closeOutside)
     document.addEventListener('keydown', closeOnEscape)
+    document.addEventListener('visibilitychange', closeWhenHidden)
     return () => {
       document.removeEventListener('pointerdown', closeOutside)
       document.removeEventListener('keydown', closeOnEscape)
+      document.removeEventListener('visibilitychange', closeWhenHidden)
     }
   }, [accountMenu])
   async function logout() {
@@ -162,15 +178,28 @@ export function DriveShell({
         aria-modal={navOpen || undefined}
       >
         <Link
-          className="mx-2 mb-10 flex items-center gap-2.5 text-[21px] font-semibold text-inherit no-underline"
+          className="mx-2 mb-4 flex items-center gap-2.5 text-[21px] font-semibold text-inherit no-underline"
           to="/my-files"
         >
           <img className="h-8 w-8 shrink-0" src="/cloudbox-icon.svg" alt="" />
           CloudBox
         </Link>
+        {(openNewMenu || isTrash) && (
+          <button
+            className="my-3 flex min-h-11 items-center gap-3 rounded-lg border-0 bg-blue-600 pl-6 pr-3.5 text-sm font-medium text-white transition-colors hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 disabled:cursor-not-allowed disabled:opacity-50 max-[760px]:hidden"
+            type="button"
+            aria-label="New"
+            aria-haspopup="menu"
+            disabled={!openNewMenu}
+            onClick={() => openNewMenu?.()}
+          >
+            <PlusIcon className="h-5 w-5 shrink-0" />
+            New
+          </button>
+        )}
         <nav className="grid gap-[7px]" aria-label="Drive views">
           <Link
-            className="flex min-h-11 items-center gap-3 rounded-lg bg-blue-100 px-3.5 text-sm font-medium text-blue-700 no-underline dark:bg-blue-950 dark:text-blue-200"
+            className={`flex min-h-11 items-center gap-3 rounded-lg px-3.5 text-sm font-medium no-underline ${location.pathname.startsWith('/my-files') ? 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-200' : 'text-slate-500 hover:bg-slate-100 dark:text-neutral-400 dark:hover:bg-neutral-800'}`}
             to="/my-files"
             onClick={() => setNavOpen(false)}
           >
@@ -194,15 +223,16 @@ export function DriveShell({
             Favorites
           </button>
           <span className="mx-[3px] my-2 h-px bg-slate-200 dark:bg-neutral-800" />
-          <button
-            className="flex min-h-11 items-center gap-3 rounded-lg border-0 bg-transparent px-3.5 text-left text-sm text-slate-500 opacity-75 dark:text-neutral-400"
-            type="button"
-            disabled
+          <Link
+            className={`flex min-h-11 items-center gap-3 rounded-lg px-3.5 text-sm no-underline ${location.pathname === '/trash' ? 'bg-blue-100 font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-200' : 'text-slate-500 hover:bg-slate-100 dark:text-neutral-400 dark:hover:bg-neutral-800'}`}
+            to="/trash"
+            onClick={() => setNavOpen(false)}
           >
             <TrashIcon className="h-5 w-5 shrink-0" />
             Trash
-          </button>
+          </Link>
         </nav>
+        <StorageUsage />
       </aside>
       {navOpen && (
         <button
@@ -297,9 +327,11 @@ export function DriveShell({
         </header>
         <main
           ref={mainRef}
-          className={`mx-auto min-h-0 w-full max-w-[1200px] flex-1 px-11 pt-7 pb-20 max-[760px]:overflow-x-hidden max-[760px]:px-[18px] max-[760px]:pb-24 ${location.pathname.startsWith('/my-files') ? 'overflow-hidden pt-3 max-[760px]:pt-3' : 'overflow-y-auto'}`}
+          className={`mx-auto min-h-0 w-full max-w-[1200px] flex-1 px-11 max-[760px]:overflow-x-hidden max-[760px]:px-[18px] max-[760px]:pb-24 ${location.pathname.startsWith('/my-files') ? 'overflow-hidden pt-3 pb-0 max-[760px]:pt-3' : 'overflow-y-auto pt-7 pb-20'}`}
         >
-          {children}
+          <DriveActionContext.Provider value={driveActionContext}>
+            {children}
+          </DriveActionContext.Provider>
         </main>
       </section>
       <nav
@@ -307,7 +339,7 @@ export function DriveShell({
         aria-label="Mobile navigation"
       >
         <Link
-          className="flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-lg text-[11px] text-blue-700 no-underline dark:text-blue-200"
+          className="flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-lg text-xs text-blue-700 no-underline dark:text-blue-200"
           to="/my-files"
           aria-current="page"
         >
@@ -315,7 +347,7 @@ export function DriveShell({
           <span>My Files</span>
         </Link>
         <button
-          className="flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-lg border-0 bg-transparent text-[11px] text-blue-700 disabled:text-slate-400 disabled:opacity-75 dark:text-blue-200 dark:disabled:text-neutral-500"
+          className="flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-lg border-0 bg-transparent text-xs text-blue-700 disabled:text-slate-400 disabled:opacity-75 dark:text-blue-200 dark:disabled:text-neutral-500"
           type="button"
           disabled
           aria-disabled="true"
@@ -324,6 +356,62 @@ export function DriveShell({
           <span>Favorites</span>
         </button>
       </nav>
+    </div>
+  )
+}
+
+function StorageUsage() {
+  const [usage, setUsage] = useState<{
+    usedBytes: string
+    availableBytes: string
+    quotaBytes: string
+  } | null>(null)
+  useEffect(() => {
+    let active = true
+    const load = () => {
+      void request<{ usage: { usedBytes: string; availableBytes: string; quotaBytes: string } }>(
+        '/api/storage/usage',
+      )
+        .then(({ usage: result }) => {
+          if (active) setUsage(result)
+        })
+        .catch(() => {
+          if (active) setUsage(null)
+        })
+    }
+    load()
+    window.addEventListener('cloudbox:storage-changed', load)
+    return () => {
+      active = false
+      window.removeEventListener('cloudbox:storage-changed', load)
+    }
+  }, [])
+  if (!usage) return null
+  const used = BigInt(usage.usedBytes)
+  const quota = BigInt(usage.quotaBytes)
+  const percent = quota === 0n ? 0 : Math.min(100, Number((used * 10000n) / quota) / 100)
+  const format = (bytes: bigint, compact = false) =>
+    bytes >= 1_000_000_000n
+      ? `${(Number(bytes) / 1_000_000_000).toFixed(compact ? 0 : 1)} GB`
+      : `${(Number(bytes) / 1_000_000).toFixed(compact ? 0 : 1)} MB`
+  return (
+    <div
+      className="mt-auto px-1 pt-5 text-xs text-slate-500 dark:text-neutral-400"
+      aria-label="Storage usage"
+    >
+      <div
+        className="mb-2 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-neutral-700"
+        role="progressbar"
+        aria-label="Storage used"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(percent)}
+      >
+        <div className="h-full rounded-full bg-blue-600" style={{ width: `${percent}%` }} />
+      </div>
+      <p className="m-0 text-center">
+        {format(used)} of {format(quota, true)} used
+      </p>
     </div>
   )
 }
