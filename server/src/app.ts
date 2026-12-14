@@ -7,6 +7,7 @@ import { authRouter } from './auth/routes.js'
 import { otpRouter } from './auth/otp-routes.js'
 import { verifyCsrf } from './auth/middleware.js'
 import { folderRouter } from './folders/routes.js'
+import { fileRouter } from './files/routes.js'
 import { uploadRouter } from './uploads/routes.js'
 import { maintenanceRouter } from './maintenance/routes.js'
 import { HttpError } from './shared/http-error.js'
@@ -51,6 +52,7 @@ app.use('/api', verifyCsrf)
 app.use('/api/auth', authRouter)
 app.use('/api/auth', otpRouter)
 app.use('/api', folderRouter)
+app.use('/api', fileRouter)
 app.use('/api', uploadRouter)
 
 app.use((_req, _res, next) =>

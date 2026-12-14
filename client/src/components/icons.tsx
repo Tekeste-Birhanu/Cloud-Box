@@ -250,6 +250,31 @@ export function StarIcon({ className }: { className?: string }) {
   )
 }
 
+export function DownloadIcon({ className }: { className?: string }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3" />
+    </svg>
+  )
+}
+
+export function EyeIcon({ className }: { className?: string }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  )
+}
+
+export function SortDirectionIcon({ className, direction }: { className?: string; direction: 'asc' | 'desc' }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className}>
+      {direction === 'asc' ? <path d="M12 19V5m-5 5 5-5 5 5" /> : <path d="M12 5v14m-5-5 5 5 5-5" />}
+    </svg>
+  )
+}
+
 export function ClockIcon({ className }: { className?: string }) {
   return (
     <svg

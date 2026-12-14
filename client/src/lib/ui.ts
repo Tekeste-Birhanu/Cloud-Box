@@ -1,14 +1,14 @@
 export const driveButton =
-  'inline-flex min-h-10 items-center justify-center rounded-lg border border-slate-300 px-3.5 text-[13px] font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-wait disabled:opacity-[0.65] dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800'
+  'inline-flex min-h-10 max-[760px]:min-h-11 items-center justify-center rounded-lg border border-slate-300 px-3.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-wait disabled:opacity-[0.65] dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800'
 
 export const primaryButton =
-  'inline-flex min-h-10 items-center justify-center rounded-lg border border-blue-600 bg-blue-600 px-3.5 text-[13px] font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-wait disabled:opacity-[0.65] dark:border-blue-600 dark:bg-blue-600 dark:hover:bg-blue-700'
+  'inline-flex min-h-10 max-[760px]:min-h-11 items-center justify-center rounded-lg border border-blue-600 bg-blue-600 px-3.5 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-wait disabled:opacity-[0.65] dark:border-blue-600 dark:bg-blue-600 dark:hover:bg-blue-700'
 
 export const dangerButton =
-  'inline-flex min-h-10 items-center justify-center rounded-lg border border-red-600 bg-red-600 px-3.5 text-[13px] font-medium text-white transition-colors disabled:cursor-wait disabled:opacity-[0.65]'
+  'inline-flex min-h-10 max-[760px]:min-h-11 items-center justify-center rounded-lg border border-red-600 bg-red-600 px-3.5 text-sm font-medium text-white transition-colors disabled:cursor-wait disabled:opacity-[0.65]'
 
 export const dialogLabel =
-  'mb-[7px] mt-3 block text-[13px] font-medium text-slate-700 dark:text-neutral-200'
+  'mb-[7px] mt-3 block text-sm font-medium text-slate-700 dark:text-neutral-200'
 
 export const dialogInput =
   'min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-[11px] text-base text-slate-800 focus-visible:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-100 min-[900px]:text-sm dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-100 dark:focus-visible:border-blue-400 dark:focus-visible:ring-blue-400'

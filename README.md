@@ -1,30 +1,37 @@
 # CloudBox
 
-CloudBox is an in-development personal cloud storage app. The codebase includes account and folder flows, file uploads and management, and Trash recovery. See `docs/TASKS.md` for remaining reliability checks, download and preview work, and deployment tasks.
+CloudBox is a personal file manager with account sign-in, folders, uploads, search, previews, downloads, Favorites, Recent, and Trash.
 
 ## Requirements
 
 - Node.js 20.19+ or 22.12+, npm, and Git
-- Docker Desktop with WSL 2 on Windows
+- Docker Desktop with Docker Compose
 
-## Setup
+## Run locally
 
-1. Copy `.env.example` to `.env` and set a local PostgreSQL password. Keep real credentials in `.env`; it is ignored by Git.
-2. Start PostgreSQL from the project root:
+1. Create `.env` from `.env.example` and set a local PostgreSQL password:
 
    ```powershell
-   docker compose up -d db
+   Copy-Item .env.example .env
    ```
 
-3. Start the local R2 S3-compatible endpoint in another terminal:
+2. Start PostgreSQL and RustFS from the project root:
+
+   ```powershell
+   docker compose up -d db rustfs
+   ```
+
+   In the RustFS console at `http://127.0.0.1:9001`, sign in with the credentials in `.env` and create the private bucket named by `OBJECT_STORAGE_BUCKET` (default `cloudbox-dev`).
+
+3. In a server terminal, install dependencies, migrate the database, check storage, and start the API:
 
    ```powershell
    cd server
    npm ci
-   npm run storage:dev
+   npm run db:migrate
+   npm run storage:check
+   npm run dev
    ```
-
-   Wrangler serves the local `cloudbox-dev` bucket at `http://127.0.0.1:8787/cdn-cgi/local/r2/s3`. Its test-only credentials are in `.env`; local objects persist under `server/.wrangler/state`. This endpoint is experimental and is for development only.
 
 4. In another server terminal, start the upload streaming service:
 
@@ -33,23 +40,7 @@ CloudBox is an in-development personal cloud storage app. The codebase includes 
    npm run upload:dev
    ```
 
-   It listens on `http://127.0.0.1:3001`. Keep Wrangler and the upload service running while developing.
-
-   In another server terminal, confirm the API can reach the bucket:
-
-   ```powershell
-   npm run storage:check
-   ```
-
-5. Apply migrations and start the API:
-
-   ```powershell
-   cd server
-   npm run db:migrate
-   npm run dev
-   ```
-
-6. In another terminal, start the client:
+5. In another terminal, install client dependencies and start the web app:
 
    ```powershell
    cd client
@@ -57,27 +48,37 @@ CloudBox is an in-development personal cloud storage app. The codebase includes 
    npm run dev
    ```
 
-Open the URL Vite prints. The API uses port `3000` by default. If you change it, set `PORT` for the API and `VITE_API_PROXY_TARGET` to the same port for the client. Google and Brevo credentials are needed only to test those provider flows.
+Open the URL printed by Vite. The API listens on port `3000`, the upload service on `3001`, and RustFS on `9000` (console `9001`). Google and Brevo credentials are needed only to try those sign-in and email flows.
 
-To add local demo folders, run `npm run db:seed` from `server/`. The demo account has no sign-in credentials.
+## Run the API in Docker
 
-## Tests
+The client and upload streaming service still run on the host. Stop the host API, then start the containerized API from the project root:
 
-Start the isolated test database and run the suite from `server/`:
+```powershell
+docker compose up -d --build api
+docker compose exec api npm run db:migrate:deploy
+```
+
+To add credential-free demo folders, run `npm run db:seed` from `server/`.
+
+## Run tests
+
+The server test suite uses the isolated `cloudbox_test` database on port `5434`. Its reset command drops and recreates only that database.
 
 ```powershell
 docker compose --profile test up -d db-test
 cd server
+npm ci
 npm run db:test:reset
-npm run test
+npm test
 ```
 
-The reset command is restricted to local `cloudbox_test` on port `5434`.
+## More information
 
-## Docs
-
-- [Requirements](docs/PRD.md)
+- [Product requirements](docs/PRD.md)
+- [Application flow](docs/APP_FLOW.md)
+- [Design](docs/DESIGN.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [API](docs/API.md)
+- [Tasks and milestones](docs/TASKS.md)
 - [Deployment operations](docs/DEPLOYMENT.md)
-- [Tasks](docs/TASKS.md)

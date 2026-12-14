@@ -33,6 +33,9 @@ export function App() {
       <Route path="/reset-password" element={<ResetCompletePage {...appearance} />} />
       <Route path="/my-files/:folderId?" element={<ProtectedApp dark={dark} setDark={setDark} />} />
       <Route path="/trash" element={<ProtectedApp dark={dark} setDark={setDark} />} />
+      <Route path="/recent" element={<ProtectedApp dark={dark} setDark={setDark} />} />
+      <Route path="/favorites" element={<ProtectedApp dark={dark} setDark={setDark} />} />
+      <Route path="/search" element={<ProtectedApp dark={dark} setDark={setDark} />} />
       <Route path="/account" element={<ProtectedApp dark={dark} setDark={setDark} />} />
       <Route path="*" element={<Navigate to="/my-files" replace />} />
     </Routes>

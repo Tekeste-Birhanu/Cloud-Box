@@ -23,6 +23,10 @@ export type DriveItem = {
   kind: 'FOLDER' | 'FILE'
   createdAt: string
   updatedAt: string
+  isFavorite?: boolean
+  sizeBytes?: string | null
+  mimeType?: string | null
+  parentName?: string | null
 }
 
 export type Dialog =

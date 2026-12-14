@@ -29,6 +29,7 @@ export function DriveShell({
   const navigate = useNavigate()
   const location = useLocation()
   const isTrash = location.pathname === '/trash'
+  const searchText = new URLSearchParams(location.search).get('q') ?? ''
   const [navOpen, setNavOpen] = useState(false)
   const [accountMenu, setAccountMenu] = useState(false)
   const [logoutError, setLogoutError] = useState('')
@@ -206,22 +207,22 @@ export function DriveShell({
             <FolderIcon className="h-5 w-5 shrink-0" />
             My Files
           </Link>
-          <button
-            className="flex min-h-11 items-center gap-3 rounded-lg border-0 bg-transparent px-3.5 text-left text-sm text-slate-500 opacity-75 dark:text-neutral-400"
-            type="button"
-            disabled
+          <Link
+            className={`flex min-h-11 items-center gap-3 rounded-lg px-3.5 text-left text-sm no-underline ${location.pathname === '/recent' ? 'bg-blue-100 font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-200' : 'text-slate-500 hover:bg-slate-100 dark:text-neutral-400 dark:hover:bg-neutral-800'}`}
+            to="/recent"
+            onClick={() => setNavOpen(false)}
           >
             <ClockIcon className="h-5 w-5 shrink-0" />
             Recent
-          </button>
-          <button
-            className="flex min-h-11 items-center gap-3 rounded-lg border-0 bg-transparent px-3.5 text-left text-sm text-slate-500 opacity-75 dark:text-neutral-400"
-            type="button"
-            disabled
+          </Link>
+          <Link
+            className={`flex min-h-11 items-center gap-3 rounded-lg px-3.5 text-left text-sm no-underline ${location.pathname === '/favorites' ? 'bg-blue-100 font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-200' : 'text-slate-500 hover:bg-slate-100 dark:text-neutral-400 dark:hover:bg-neutral-800'}`}
+            to="/favorites"
+            onClick={() => setNavOpen(false)}
           >
             <StarIcon className="h-5 w-5 shrink-0" />
             Favorites
-          </button>
+          </Link>
           <span className="mx-[3px] my-2 h-px bg-slate-200 dark:bg-neutral-800" />
           <Link
             className={`flex min-h-11 items-center gap-3 rounded-lg px-3.5 text-sm no-underline ${location.pathname === '/trash' ? 'bg-blue-100 font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-200' : 'text-slate-500 hover:bg-slate-100 dark:text-neutral-400 dark:hover:bg-neutral-800'}`}
@@ -252,17 +253,18 @@ export function DriveShell({
             >
               <MenuIcon className="h-[21px] w-[21px]" />
             </button>
-            <label className="relative mr-auto flex w-full min-w-0 max-w-[560px] flex-1 items-center text-slate-500 dark:text-neutral-400">
+            <form key={location.search} className="relative mr-auto flex w-full min-w-0 max-w-[560px] flex-1 items-center text-slate-500 dark:text-neutral-400" onSubmit={(event) => { event.preventDefault(); const q = new FormData(event.currentTarget).get('q')?.toString().trim() ?? ''; navigate(q ? `/search?q=${encodeURIComponent(q)}` : '/my-files') }}>
               <SearchIcon className="pointer-events-none absolute left-[13px] h-[18px] w-[18px]" />
               <input
                 type="search"
                 className="h-11 w-full rounded-[9px] border border-transparent bg-slate-100 px-[14px] pl-[42px] text-sm text-slate-700 placeholder:text-slate-600 disabled:cursor-not-allowed dark:bg-neutral-900 dark:text-neutral-200 dark:placeholder:text-neutral-400"
                 aria-label="Search in CloudBox"
                 placeholder="Search in CloudBox"
-                disabled
-                title="Global search is planned for a later milestone."
+                onKeyDown={(event) => { if (event.key === 'Escape') { event.currentTarget.value = ''; navigate('/my-files') } }}
+                name="q"
+                defaultValue={searchText}
               />
-            </label>
+            </form>
             <div className="relative" ref={accountControlRef}>
               <button
                 className="h-[38px] w-[38px] rounded-full border border-slate-300 bg-blue-100 font-semibold text-blue-700 dark:border-neutral-700 dark:bg-blue-950 dark:text-blue-200"
@@ -339,22 +341,21 @@ export function DriveShell({
         aria-label="Mobile navigation"
       >
         <Link
-          className="flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-lg text-xs text-blue-700 no-underline dark:text-blue-200"
+          className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-lg text-xs no-underline ${location.pathname.startsWith('/my-files') ? 'bg-blue-100 font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-200' : 'text-slate-500 dark:text-neutral-400'}`}
           to="/my-files"
-          aria-current="page"
+          aria-current={location.pathname.startsWith('/my-files') ? 'page' : undefined}
         >
           <FolderIcon className="h-[21px] w-[21px]" />
           <span>My Files</span>
         </Link>
-        <button
-          className="flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-lg border-0 bg-transparent text-xs text-blue-700 disabled:text-slate-400 disabled:opacity-75 dark:text-blue-200 dark:disabled:text-neutral-500"
-          type="button"
-          disabled
-          aria-disabled="true"
+        <Link
+          className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-lg border-0 text-xs ${location.pathname === '/favorites' ? 'bg-blue-100 font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-200' : 'text-slate-500 dark:text-neutral-400'}`}
+          to="/favorites"
+          aria-current={location.pathname === '/favorites' ? 'page' : undefined}
         >
           <StarIcon className="h-[21px] w-[21px]" />
           <span>Favorites</span>
-        </button>
+        </Link>
       </nav>
     </div>
   )

@@ -3,8 +3,8 @@
 ## 1. Overview
 - **Application:** CloudBox, a responsive web app for managing personal files.
 - **Architecture style:** Client-server, with a modular monolith backend organized into feature modules and simple layers. The React client communicates with one Express REST API, which accesses PostgreSQL through Prisma.
-- **Deployment target (provisional):** Cloudflare Pages for the frontend, Google Cloud Run for the Express API, Neon for PostgreSQL, and Cloudflare R2 for private file storage. Initial deployment assumes provider-assigned hostnames, without a custom domain. A Pages Function proxies `/api/*` requests to Cloud Run so browser sessions remain same-origin. These provider choices are provisional. The deployed portfolio demo is private and limited to the owner and invited reviewers through an access gate; verify the selected provider can enforce this before deployment.
-- **Key constraints:** Portfolio learning project; use free tools and services. PostgreSQL stores accounts and file metadata; object storage stores file bytes. Cloudflare R2 is the provisional object-storage provider. The project-wide cap is provisionally 8,000,000,000 bytes for stored file contents, including Trash and active reservations.
+- **Deployment target:** Production hosting and managed-service providers are undecided. Local development uses Docker Compose for PostgreSQL and RustFS, with the API, upload streaming process, and client run locally. The portfolio demo must be private and limited to the owner and invited reviewers through an access gate before deployment.
+- **Key constraints:** Portfolio learning project; prefer free tools and services. PostgreSQL stores accounts and file metadata; private object storage stores file bytes. RustFS is the current local object-storage service. The project-wide cap is provisionally 8,000,000,000 bytes for stored file contents, including Trash and active reservations.
 
 Keep this section concise. Do not repeat the product requirements from `PRD.md`.
 
@@ -13,9 +13,9 @@ Keep this section concise. Do not repeat the product requirements from `PRD.md`.
 |---|---|---|
 | Frontend | React, TypeScript, React Router, Vite, Tailwind CSS | TypeScript is selected for frontend and backend. |
 | Backend | Node.js, Express, TypeScript, REST API | Keep API responsibilities understandable and documented. |
-| Database / storage | Neon PostgreSQL with Prisma plus Cloudflare R2 private object storage (provisional providers) | PostgreSQL stores accounts, sessions, and file metadata. R2 holds file bytes. |
+| Database / storage | PostgreSQL with Prisma plus S3-compatible private object storage | Local development uses PostgreSQL and RustFS in Docker Compose. Production providers remain undecided. |
 | Authentication | Implemented by the Express backend with PostgreSQL-backed server-side sessions | The browser carries a protected session cookie; use established libraries for password hashing, Google OAuth, and session storage. Do not implement cryptographic primitives or the OAuth protocol from scratch. |
-| Hosting / deployment | Cloudflare Pages frontend, Pages Function API proxy, Google Cloud Run API, and Neon PostgreSQL (provisional providers) | The browser uses the Pages origin for `/api/*`, and the Function forwards those requests to Cloud Run. |
+| Hosting / deployment | Local development workflow documented in `README.md`; production hosting is undecided | The API and upload streaming process are separate Node.js processes. |
 | Testing | Vitest and Supertest | Vitest runs unit and integration tests; Supertest sends HTTP requests to the Express API in tests. No Playwright or automated browser end-to-end testing is planned. |
 | Design tooling | Figma or another suitable design tool | Create and prototype the UI, then translate the reviewed design into client code; the design tool is not part of the deployed app. |
 | Transactional email | Brevo | Send password-reset and account-deletion OTP emails through its API. |
@@ -23,30 +23,22 @@ Keep this section concise. Do not repeat the product requirements from `PRD.md`.
 Document the technologies actually used or deliberately chosen. Do not treat placeholders as decisions, and do not record every routine dependency. Confirm choices that materially affect implementation before relying on them.
 
 ## 3. System boundaries
-The diagram shows the planned system boundaries. Hosting and storage providers shown as provisional remain provisional.
+The diagram shows the current local development system. Production providers remain undecided.
 
 ```text
-+-------------------------------+     +--------------------------------+
-| React + TypeScript web app    | --> | Cloudflare Pages Function      |
-| Cloudflare Pages (provisional)|     | /api/* proxy (provisional)      |
-+-------------------------------+     +--------------------------------+
-  | same-origin HTTPS /api/*             | server-to-server HTTPS
-  | session cookie                       v
-  |                               +--------------------------------+
-  +------------------------------> | Express + TypeScript API        |
-    one-use upload token and      | Google Cloud Run (provisional)  |
-    file bytes to streaming       +--------------------------------+
-    upload endpoint                  |          |          |          |
-                                     | Prisma   | object   | OAuth    | email API
-                                     v          v storage  v          v
-                              +-----------+ +-----------+ +------+ +-------+
-                              | PostgreSQL| | Cloudflare| |Google| |Brevo  |
-                              | (Neon,    | | R2 private| |OAuth | |email  |
-                              | provisional)| | (provisional)| +------+ +-------+
-                              +-----------+ +-----------+
++-----------------------+        +-------------------------+
+| React + TypeScript    | /api/* | Express + TypeScript    |
+| Vite development app  |------->| API process             |
++-----------------------+        +-------------------------+
+          | upload URL                     | Prisma / S3 API
+          v                                v
++-----------------------+        +-------------------------+
+| Upload streaming      |------->| PostgreSQL | RustFS      |
+| process (Node.js)     |        | (metadata) | (file bytes)|
++-----------------------+        +-------------------------+
 ```
 
-The browser renders the interface and sends `/api/*` requests to the Pages origin. A Pages Function forwards those paths to the fixed Cloud Run API origin and returns its responses, including session-cookie headers. The browser does not connect directly to PostgreSQL. Express authenticates requests, enforces account ownership and product rules, and coordinates database and external-service operations. For uploads, Express issues a short-lived one-use token scoped to a reservation and staging key. The browser sends bytes to a dedicated Cloud Run streaming endpoint, which meters the stream and writes bounded chunks to private R2. Configure that upload service for end-to-end HTTP/2 and ensure its container accepts h2c; Cloud Run's default HTTP/1 path has a 32 MiB request limit, which conflicts with the product's account quota and no per-file limit. Cloud Run requests still have a maximum 60-minute duration. Downloads and previews are served through Express after authorization. The bucket has no public file URLs. Google OAuth and Brevo are external services called by the Express API.
+The browser sends API requests to the local Express process and uploads file bytes to the separately running upload streaming process. Express handles authentication, account ownership, and product rules; the upload process validates one-use upload tokens, counts streamed bytes, and writes to private object storage. Both processes connect to PostgreSQL and RustFS using the local settings in `.env`. The API serves downloads and previews after authorization. RustFS is local development storage; production deployment and object-storage providers have not been selected. Google OAuth and Brevo are external services called by the Express API.
 ## 4. Modules and responsibilities
 | Module / area | Responsibility | Important dependencies or boundaries |
 |---|---|---|
@@ -67,7 +59,7 @@ cloudbox/
 ├── client/
 │   ├── public/       # cloudbox-icon.svg
 │   ├── functions/api/ # fixed-origin Pages Function proxy for /api/*
-│   ├── src/          # auth screens, protected folder shell, and shared Tailwind entry stylesheet
+│   ├── src/          # auth, account settings, drive, upload, preview, and shared UI
 │   ├── eslint.config.mjs
 │   ├── index.html
 │   ├── package.json
@@ -77,7 +69,9 @@ cloudbox/
 ├── server/
 │   ├── prisma/        # schema.prisma and versioned migrations
 │   ├── prisma.config.ts
-│   ├── src/           # auth, folder route/controller/service, account initialization, tests, and Prisma Client
+│   ├── src/           # auth, accounts, files, folders, maintenance, storage, uploads, and tests
+│   ├── Dockerfile     # local API image used by Compose
+│   ├── .dockerignore
 │   ├── eslint.config.mjs
 │   ├── package.json
 │   └── TypeScript configuration
@@ -88,17 +82,18 @@ cloudbox/
 └── README.md
 ```
 
-M2 adds database-backed email/password authentication, PostgreSQL sessions, session-bound CSRF protection, Google OIDC and OTP email flows, protected account settings, and owner-scoped folder operations. The React client has the signed-out forms and responsive signed-in folder shell. Provider credentials and deployment settings remain environment configuration; file transfer, storage, and later file views remain future milestones. Keep the tree aligned with the checked-in files.
+The current application includes database-backed authentication and account settings, file and folder management, uploads, private file delivery, previews, Favorites, Recent, and Trash recovery. Docker Compose provides local PostgreSQL and RustFS services and an optional API container. The default README workflow runs the API, upload streaming service, and client on the host. Provider credentials and deployment settings remain environment configuration; the production hosting providers are still provisional. Keep this tree and summary aligned with the checked-in files.
 
 ## 6. Key technical decisions
 Record only decisions that materially affect implementation, maintainability, security, or deployment. Minor library choices do not need formal records.
 
-- **ADR-01 — Store file contents in private object storage:** PostgreSQL stores account and file metadata; a private object-storage bucket stores the actual file bytes. Cloudflare R2 is the provisional object-storage choice. Express mediates reads and authorizes uploads through one-use tokens for a dedicated Cloud Run streaming endpoint; Cloud Run meters bytes and writes bounded chunks to R2 staging objects. The browser receives no bucket credentials and no public object URLs are used. Deletion must remove both PostgreSQL records and objects.
-- **Local object-storage workflow:** Run Wrangler's local R2 simulation for day-to-day file tests. Its experimental S3-compatible endpoint is exposed at `/cdn-cgi/local/r2/s3`; the local Express API connects through a configurable endpoint and test-only credentials. Wrangler persists local objects under `server/.wrangler/state`. Verify the completed integration against a separate private R2 development bucket before deployment. No remote R2 bucket is required during initial project setup.
+- **ADR-01 — Store file contents in private object storage:** PostgreSQL stores account and file metadata; a private object-storage bucket stores file bytes. RustFS is used for local development through its S3-compatible API. Production storage provider is undecided. Express authorizes uploads through one-use tokens for a separate streaming process, which meters bytes and writes bounded chunks to private staging objects. The browser receives no bucket credentials or public object URLs. Deletion must remove both PostgreSQL records and objects.
+- **Local Docker workflow:** Compose defines PostgreSQL (`db`), an isolated test PostgreSQL service (`db-test`, under the `test` profile), private RustFS object storage (`rustfs`), and an optional API container (`api`). The API container connects to `db` and `rustfs` on the Compose network; the host-run API uses the localhost ports documented in `.env.example`. The upload streaming service and Vite client remain host-run in the documented setup. PostgreSQL and RustFS data persist in separate named volumes; ordinary `docker compose down` preserves them, while `docker compose down -v` deletes them.
+- **Local object-storage workflow:** Use the RustFS S3-compatible service in `compose.yaml` for local development. The API and upload process connect through `OBJECT_STORAGE_ENDPOINT`; create the private bucket named by `OBJECT_STORAGE_BUCKET` in the RustFS console before running `npm run storage:check`. The S3 endpoint and console are bound to localhost, and object data persists in the `cloudbox_rustfs_data` Docker volume. Select and verify a production object-storage provider before deployment.
 - **ADR-02 — Handle authentication in the backend:** CloudBox’s Express backend will own registration, sign-in, password reset/change, Google OAuth integration, and account deletion flows, using established libraries for security-sensitive operations. This supports the backend learning goal while avoiding custom cryptography and protocol code.
 - **ADR-03 — Use server-side sessions:** Express stores session state in PostgreSQL and sends the browser a protected cookie containing the session identifier. Allow multiple active sessions per account: signing out invalidates only the current device's session, while account deletion invalidates all sessions. Use `express-session` with `connect-pg-simple` as the PostgreSQL session store. Sessions use a rolling 14-day expiry and expiry pruning. Production requires a stable `SESSION_SECRET` of at least 32 bytes and sets secure, HTTP-only, same-site cookies. Local development can omit the secret; a random per-process fallback invalidates sessions when the API restarts.
-- **ADR-08 — Proxy browser API traffic through Pages:** The browser sends `/api/*` requests to the Cloudflare Pages origin; a Pages Function forwards them to the fixed Cloud Run API origin. This keeps session cookies first-party on the provider-assigned Pages hostname. Route the Google OAuth callback through this same path so the callback response sets the session cookie for the browser's Pages origin. The Function must use a fixed upstream, preserve required request/response headers, and avoid caching API responses.
-- **ADR-09 — Use PostgreSQL-backed rate limits:** Use `express-rate-limit` with a focused CloudBox PostgreSQL store so counters are shared across Cloud Run instances. The store uses atomic upserts in the `RateLimitCounter` table and separate scopes per limiter. Apply endpoint-specific limits to authentication and OTP operations. Store derived keys rather than raw email addresses; exact thresholds and failure-count behavior are specified in `API.md`. Rate-limit schema changes use ordinary forward Prisma migrations; request handling does not launch migrations.
+- **Deployment decisions:** Production hosting and proxy topology are not fully settled. The checked-in Pages Function is an available deployment component, but its production API origin must be configured and verified before deployment.
+- **ADR-09 — Use PostgreSQL-backed rate limits:** Use `express-rate-limit` with a focused PostgreSQL store so counters are shared across API instances. The store uses atomic upserts in the `RateLimitCounter` table and separate scopes per limiter. Apply endpoint-specific limits to authentication and OTP operations. Store derived keys rather than raw email addresses; exact thresholds and failure-count behavior are specified in `API.md`. Rate-limit schema changes use ordinary forward Prisma migrations; request handling does not launch migrations.
 - **ADR-10 — Keep the deployed portfolio demo private:** Restrict the deployed application to the owner and invited reviewers through a provider access gate, while keeping application authentication and authorization enabled. Local development retains ordinary registration for test accounts. Do not permit unrestricted public access or announce the deployment as a public release.
 - **ADR-11 — Protect writes against repeated actions:** Client in-flight guards prevent accidental duplicate submissions, but database constraints, conditional state transitions, and transactions enforce correctness. Multi-record operations commit or roll back together; concurrent one-time-code replacement is serialized on the owning account row.
 - **ADR-04 — Hash passwords with Argon2id:** Store password hashes rather than plaintext passwords, using a maintained Argon2id library for hashing and verification. Do not implement password hashing primitives directly. OWASP recommends Argon2id for new password-storage systems.
@@ -115,27 +110,27 @@ Describe how important operations move through the system, including where authe
 1. The React client sends the selected files' names, declared types, proposed sizes, and destination (`null` for My Files root or a folder ID) with its session cookie and CSRF header to the Express API. The request contract is defined in `API.md`.
 2. Express identifies the signed-in account from its server-side session. Requests without a valid session are rejected.
 3. The server verifies any selected destination folder belongs to the account and checks each file name against items already in that destination, including the My Files root. For a name conflict, the user can choose to replace the existing file or keep both using a numbered name. The PRD sets no separate per-file size limit; the account quota bounds each file.
-4. The server reserves account and project quota in PostgreSQL for up to two hours and issues a short-lived, one-use token scoped to the reservation, account, byte ceiling, and unique staging key. The 8,000,000,000-byte project cap includes stored content and active reservations. The browser sends the bytes using `PUT` to the fixed upload URL returned by the API, with the one-use token in an `Authorization: Bearer` header. Cloud Run atomically claims the token and counts actual bytes. It writes to a private R2 staging object, using a single-object write for zero-byte and small files and multipart staging for larger files. If the request exceeds the limit, disconnects, or fails, it aborts staging without completing an object. It completes staging only when the exact reserved size has arrived.
+4. The server reserves account and project quota in PostgreSQL for up to two hours and issues a short-lived, one-use token scoped to the reservation, account, byte ceiling, and unique staging key. The 8,000,000,000-byte project cap includes stored content and active reservations. The browser sends the bytes using `PUT` to the upload URL returned by the API, with the one-use token in an `Authorization: Bearer` header. The streaming process atomically claims the token and counts actual bytes. It writes to private object-storage staging data, using a single-object write for zero-byte and small files and multipart staging for larger files. If the request exceeds the limit, disconnects, or fails, it aborts staging without completing an object. It completes staging only when the exact reserved size has arrived.
 5. The client asks Express to complete each upload through `/api`. Express verifies the reservation and staged object, commits metadata referencing that same unique object key, and releases the reservation. No second object copy is made, avoiding transient storage duplication. On failure, cancellation, or expiry, it releases the reservation and queues known staged data for idempotent deletion. Cancellation is an atomic reservation-state transition; an active stream checks the state between chunks and aborts. The hourly worker also enumerates `staging/` multipart uploads and aborts those older than three hours. Since the database and object storage do not share one transaction, permanent deletion and account deletion write object keys to a durable cleanup outbox in the same transaction that removes metadata; the worker retries until the objects are deleted.
 6. Express returns a result for each file to React. The client displays successful files and identifies failures so the user can retry them with a fresh token and staging key.
 
-The upload token is a bearer credential: it expires quickly, can be atomically claimed once, and cannot be replayed to overwrite staged or committed content. Active R2 staging data is bounded by and covered by its quota reservation. The hourly cleanup job removes expired reservations, drains queued object deletions, and aborts multipart uploads older than the three-hour grace period.
+The upload token is a bearer credential: it expires quickly, can be atomically claimed once, and cannot be replayed to overwrite staged or committed content. Active staging data is bounded by and covered by its quota reservation. The hourly cleanup job removes expired reservations, drains queued object deletions, and aborts multipart uploads older than the three-hour grace period.
 ### File preview and download
-1. When a user opens or downloads a file, the React client sends its ID and the browser session cookie to the Express API. The exact endpoint and response contract will be defined in `API.md`.
+1. When a user opens or downloads a file, the React client requests `GET /api/files/{fileId}/content` from the Express API with the browser session cookie.
 2. Express identifies the signed-in account and verifies that the requested file belongs to it. Requests without a valid session or access to that file are rejected.
 3. Private file responses use `Cache-Control: private, no-cache` and ETags. For a cached file, the browser can ask whether it has changed; after checking authorization, the server can confirm the cached copy is current without loading or sending the contents again.
-4. If the file is new or has changed, Express retrieves its object from private storage using the key in PostgreSQL. It responds with headers that identify the file type and tell the browser whether to display/play a supported preview or download the file.
+4. If the file is new or has changed, Express retrieves its object from private storage using the key in PostgreSQL. It serves only the verified image, PDF, audio, and video MIME allowlist inline; all other content is forced to download as `application/octet-stream`. It supports single byte ranges for media seeking and returns `X-Content-Type-Options: nosniff`.
 5. Express returns the file or an error response. React displays, plays, downloads the file, or shows an error to the user.
 
 ### Email and password sign-in
-1. The React client sends the email and password to the Express API over HTTPS. The exact endpoint and request contract will be defined in `API.md`.
+1. The React client sends the email and password to `POST /api/auth/login` over HTTPS, following the contract in `API.md`.
 2. Express looks up the account by email and verifies the submitted password against its stored password hash. Invalid credentials are rejected.
 3. When credentials are valid, Express creates a server-side session in PostgreSQL and sends the browser a protected cookie containing the session ID.
 4. React loads the signed-in experience after success. If sign-in fails, it displays an error and remains on the sign-in screen.
 
 ### Google sign-in
 1. The React client sends the user to Google to authenticate and approve sharing basic account information with CloudBox.
-2. After approval, Google redirects the browser to the callback path on the Cloudflare Pages origin. The Pages Function forwards it to Express, which exchanges the temporary authorization code with Google and receives verified account information; CloudBox never receives the user's Google password.
+2. After approval, Google redirects the browser to the configured API callback origin. Express exchanges the temporary authorization code with Google and receives verified account information; CloudBox never receives the user's Google password. The production callback origin remains a deployment setting.
 3. Express checks whether the Google identity is linked to an existing CloudBox account. If it is, sign in to that account. If not, create a CloudBox account unless the verified email already belongs to an email-and-password account. In that case, direct the user to sign in to the existing account and link Google from Account Settings; do not merge accounts based on email.
 4. Once the account is identified, Express creates the same server-side PostgreSQL session and protected browser cookie used by email-and-password sign-in.
 5. React loads the signed-in experience on success. If the user cancels, Google rejects the request, or account linking is required, CloudBox shows an appropriate message and keeps the user signed out.
@@ -176,7 +171,7 @@ The upload token is a bearer credential: it expires quickly, can be atomically c
 3. If validation passes, Express hashes the password and creates the account and its real My Folder starter folder in one database transaction. If any of this fails, the transaction rolls back so no partially initialized account remains.
 4. After successful account creation, Express creates a server-side session and sends the protected cookie. React opens the new account's file area. On failure, React remains on the form and displays an error.
 
-The reusable account-initialization transaction is implemented in `server/src/accounts/create-account.ts`; the registration endpoint will call it when authentication is implemented. The local development seed is explicit, contains no sign-in credentials, and refuses remote/non-development database targets. Automated database work uses a separate PostgreSQL service, volume, and port; `npm run db:test:reset` resets only `cloudbox_test` on `127.0.0.1:5434` and skips seed data.
+The reusable account-initialization transaction is implemented in `server/src/accounts/create-account.ts` and is called by registration. The local development seed is explicit, contains no sign-in credentials, and refuses remote/non-development database targets. Automated database work uses a separate PostgreSQL service, volume, and port; `npm run db:test:reset` resets only `cloudbox_test` on `127.0.0.1:5434` and skips seed data.
 
 ### Trash, restore, and storage usage
 1. When a user moves a file or folder to Trash, the server marks it as trashed rather than deleting its contents. Trashed files continue to count toward the account's 1 GB quota during the 30-day retention period.
@@ -187,13 +182,13 @@ The reusable account-initialization transaction is implemented in `server/src/ac
 See [Deployment operations](DEPLOYMENT.md) for the setup and verification steps for the scheduled job.
 
 ### Folder move
-1. The React client sends the folder ID and destination folder ID to Express. The exact endpoint and request contract will be defined in `API.md`.
+1. The React client sends the folder ID and destination folder ID to `POST /api/items/{itemId}/move`, following the contract in `API.md`.
 2. Express verifies that both folders belong to the signed-in account and rejects a move into the folder itself or any of its descendants.
 3. The server checks whether the destination already contains an item with the same name. If so, it returns a conflict for the client to resolve with a different name; it does not perform the move until the conflict is resolved.
 4. If checks pass, the server updates the folder's parent relationship. Its contents remain in place within the moved folder, so the move does not duplicate file bytes or change storage usage.
 
 ### Browse and search
-1. The React client requests a folder's contents or sends a search term to Express, along with the session cookie. The exact endpoint and query contract will be defined in `API.md`.
+1. The React client requests folder contents or sends a search term to `GET /api/items` with the session cookie and documented query parameters.
 2. Express authenticates the request and limits results to the signed-in account. Search and browsing return file and folder metadata, not file contents; file bytes are requested separately for preview or download.
 3. The server applies the requested sort and relevant filters, such as favorites, recent files, and file type. Type views and their format tabs are derived filters over file metadata; they do not create duplicate file records or change folder relationships. Others contains files outside Photos, Documents, Videos, and Audio. Documents classify DOC/DOCX as Word documents, PDF as PDFs, XLS/XLSX/CSV as spreadsheets, and PPT/PPTX as presentations; All includes other document formats. The other type views do not use tabs. File actions from a type view address the same account-owned file record as actions from its original folder.
 4. The Recent destination returns the signed-in user's recently uploaded or modified files, ordered by their relevant timestamps. Grid or list presentation is handled by React and does not change the stored files.
@@ -205,7 +200,7 @@ Describe how the architecture protects users, data, and operations across the cl
 
 - **Client trust:** Client-side checks provide interface feedback only. Express is the trusted boundary for authentication, authorization, validation, and business-rule enforcement; never trust a client-supplied owner ID.
 - **Authentication and authorization:** Deny access by default. Express authenticates every protected request and checks that each requested item belongs to the signed-in account before reading, changing, or serving it. Apply ownership checks to file bytes and conditional cache responses as well as metadata operations.
-- **Session protection:** Use established session and OAuth libraries. Protect session cookies with `HttpOnly`, `Secure` in deployed HTTPS environments, and `SameSite=Lax`. Route the Google OAuth callback through the Pages origin. Protect cookie-authenticated state changes against CSRF. Rotate the session after authentication and invalidate it on sign-out, account deletion, and other required credential changes. Set server-side expiration.
+- **Session protection:** Use established session and OAuth libraries. Protect session cookies with `HttpOnly`, `Secure` in deployed HTTPS environments, and `SameSite=Lax`. Configure the OAuth callback to match the chosen deployment origin. Protect cookie-authenticated state changes against CSRF. Rotate the session after authentication and invalidate it on sign-out, account deletion, and other required credential changes. Set server-side expiration.
 - **Input and database safety:** Treat filenames, request data, and uploaded bytes as untrusted. Express validates all incoming data and enforces ownership and business rules. Use Prisma's query API for normal database reads and writes. If raw SQL is needed, pass untrusted values as parameters or tagged-template values; never build SQL by concatenating user input. Prisma does not replace authorization checks.
 - **Sensitive data and secrets:** Supply environment-specific settings through environment variables. Keep local credentials in an ignored `.env` file; commit an `.env.example` with variable names and safe placeholders only. Configure deployed credentials through the hosting provider's secret settings. Never commit or log real credentials. Logs exclude passwords, OTPs, session cookies, and file contents; internal stack traces and sensitive implementation details are not returned to users.
 - **External integrations and rate limiting:** Use established libraries for password hashing, OAuth, sessions, and HTTP rate-limit behavior. Use `express-rate-limit` with the PostgreSQL store described in ADR-09, with separate limits for failed sign-in, OTP sends, and OTP verification as specified in `API.md`; do not rely on per-process memory counters in deployment. Google OAuth receives only the required identity information, and Brevo sends password-reset and account-deletion OTPs.

@@ -8,7 +8,7 @@
 - Implement tasks in dependency order; follow the listed order when dependencies do not require another sequence.
 - Before coding, review the relevant requirements and design documents under `docs/`, along with applicable repository instructions.
 - If the code changes a product requirement or how the app is designed, update the relevant documentation.
-- Current state: M1 and M2 are complete. M3's upload and Trash flows are implemented, but storage cleanup and verification items remain open. The M2 integration suite and responsive browser checks have passed.
+- Current state: M1–M3 implementation is complete. M4 implementation is in place; its preview-safety verification item remains open. M5 reliability, security, responsive, and deployment verification remains open.
 
 The plan spans five-six weeks, including planning and implementation. Milestone week ranges are estimates; adjust scope if the work no longer fits.
 
@@ -223,62 +223,62 @@ The plan spans five-six weeks, including planning and implementation. Milestone 
 - [x] Delete items automatically after 30 days in Trash.
 - [x] Show users how much storage they have used and how much is available.
 - [x] Stop counting permanently deleted files toward storage usage.
-- [x] Enable automatic deletion of 30-day-old Trash items in the deployed app.
+- [x] Implement automatic deletion of 30-day-old Trash items through the maintenance worker.
 
-## M4 — Users can browse, preview, and access files (Week 4)
+## M4 — Users can browse, preview, and access files (Complete; Week 4)
 
 ### Task 4.1 — Build file listings, search, and sorting
 
-- [ ] Show the signed-in user's files and folders, and search by name across their account.
-- [ ] Show where each search result is located and keep Trash out of regular results.
-- [ ] Let users sort files by name, date, size, or type.
-- [ ] Handle empty results and invalid searches clearly.
+- [x] Show the signed-in user's files and folders, and search by name across their account.
+- [x] Show where each search result is located and keep Trash out of regular results.
+- [x] Let users sort files by name, date, size, or type.
+- [x] Handle empty results and invalid searches clearly.
 
 ### Task 4.2 — Browse files by type
 
-- [ ] Build Photos, Documents, Videos, Audio, and Others from the user's existing files.
-- [ ] Add the approved document format tabs and place other unclassified files in Others.
-- [ ] Show previews only for supported, verified file types.
-- [ ] Keep files in their original folders when they appear in a type view.
-- [ ] Let users take supported file actions from a type view.
+- [x] Build Photos, Documents, Videos, Audio, and Others from the user's existing files.
+- [x] Add the approved document format tabs and place other unclassified files in Others.
+- [x] Show previews only for supported, verified file types.
+- [x] Keep files in their original folders when they appear in a type view.
+- [x] Let users take supported file actions from a type view.
 
-### Task 4.3 — Add favorites, pinned folders, and Recent files
+### Task 4.3 — Add file Favorites and Recent files
 
-- [ ] Add and remove file favorites and folder pins.
-- [ ] Surface recently uploaded or modified files on the Recent page.
-- [ ] Scope favorites, pins, and Recent results to the signed-in account.
-- [ ] Keep Favorites, pinned folders, and Recent consistent with My Files.
+- [x] Add and remove file favorites.
+- [x] Surface recently uploaded or modified files on the Recent page.
+- [x] Scope favorites and Recent results to the signed-in account.
+- [x] Keep Favorites and Recent consistent with My Files.
 
 ### Task 4.4 — Add grid and list views
 
 - [x] Let users switch folder listings between grid and list views.
 - [x] Keep the selected view while browsing.
-- [ ] Add grid and list views for supported file listings.
-- [ ] Preserve clear controls and usable layouts at supported screen sizes.
+- [x] Add grid and list views for supported file listings.
+- [x] Preserve clear controls and usable layouts at supported screen sizes.
 
 ### Task 4.5 — Download files securely
 
-- [ ] Let users download any file stored in CloudBox.
-- [ ] Keep files private so a user cannot access another account's files.
+- [x] Let users download any file stored in CloudBox.
+- [x] Keep files private so a user cannot access another account's files.
 
 ### Task 4.6 — Preview and play supported formats
 
-- [ ] Preview JPG, PNG, WebP, and PDF files.
-- [ ] Play MP3, MP4, and WebM files with the basic browser player.
-- [ ] Preview only supported, safe file types.
-- [ ] Show a useful fallback for files without an in-browser preview.
-- [ ] Keep the player limited to standard play, pause, and seeking controls.
+- [x] Preview JPG, PNG, WebP, and PDF files.
+- [x] Play MP3, MP4, and WebM files with the basic browser player.
+- [x] Preview only supported, safe file types.
+- [x] Show a useful fallback for files without an in-browser preview.
+- [x] Keep the player limited to standard play, pause, and seeking controls.
 
 ### Task 4.7 — Keep cached files current
 
-- [ ] Load unchanged private files efficiently without showing stale or unauthorized content.
+- [x] Load unchanged private files efficiently without showing stale or unauthorized content.
 
 ### Task 4.8 — Complete responsive behavior and accessibility
 
-- [ ] Complete responsive layouts for core flows across desktop, tablet, and mobile browsers.
-- [ ] Ensure core tasks are keyboard-operable with clear labels, visible focus, and readable contrast.
-- [ ] Check operation feedback, empty states, validation, and recoverable errors.
-- [ ] Match destructive confirmations to approved behavior and wording.
+- [x] Complete responsive layouts for core flows across desktop, tablet, and mobile browsers.
+- [x] Ensure core tasks are keyboard-operable with clear labels, visible focus, and readable contrast.
+- [x] Check operation feedback, empty states, validation, and recoverable errors.
+- [x] Match destructive confirmations to approved behavior and wording.
 
 ## M5 — CloudBox is verified and ready to deploy (Week 5)
 
@@ -291,10 +291,10 @@ The plan spans five-six weeks, including planning and implementation. Milestone 
 - [ ] Verify concurrent uploads respect storage limits and abandoned uploads are cleaned up.
 - [ ] Manually check the main journeys and responsive behavior.
 
-### Task 5.2 — Deploy CloudBox and finalize documentation
+### Task 5.2 — Select deployment providers and finalize documentation
 
-- [ ] Use the provisional provider choices for deployment; revisit them only if they block the app.
-- [ ] Verify the deployed R2 bucket has public access, `r2.dev`, and public custom domains disabled before serving user files.
+- [ ] Select production hosting, database, and private object-storage providers; verify their capacity, transfer limits, and operational requirements.
+- [ ] Verify the deployed object store has public access disabled before serving user files.
 - [ ] Restrict the deployed portfolio demo to the owner and invited reviewers through an access gate; retain normal registration for local development and keep application authentication enabled behind the gate.
 - [ ] Deploy CloudBox and configure Google sign-in and required credentials outside the repository.
 - [ ] Confirm a reviewer can follow the README and understand how the app works.

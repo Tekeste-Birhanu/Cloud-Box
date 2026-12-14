@@ -133,7 +133,7 @@ export function AccountSettings({ account }: { account: Account }) {
       >
         ‹ <span>My Files</span>
       </button>
-      <h1 className="mt-[5px] text-[28px] font-semibold tracking-[-0.6px]">Account settings</h1>
+      <h1 className="mt-[5px] text-[28px] font-semibold tracking-[-0.6px] max-[760px]:text-2xl">Account settings</h1>
       {(notice || (googleNotice && !googleNoticeDismissed)) && (
         <AutoDismissStatus
           message={notice || googleNotice}
@@ -157,11 +157,11 @@ export function AccountSettings({ account }: { account: Account }) {
         />
       )}
       <section className="border-b border-slate-200 py-6 dark:border-neutral-800">
-        <h2 className="mb-[10px] text-[15px] font-semibold">Personal account</h2>
-        <p className="my-[5px] text-[13px] text-slate-600 dark:text-neutral-400">{account.email}</p>
+        <h2 className="mb-[10px] text-base font-semibold">Personal account</h2>
+        <p className="my-[5px] text-sm text-slate-600 dark:text-neutral-400">{account.email}</p>
       </section>
       <section className="border-b border-slate-200 py-6 dark:border-neutral-800">
-        <h2 className="mb-[10px] text-[15px] font-semibold">Change password</h2>
+        <h2 className="mb-[10px] text-base font-semibold">Change password</h2>
         <form className="mt-[14px] grid max-w-[410px] gap-[10px]" onSubmit={changePassword}>
           <label className={dialogLabel} htmlFor="current-password">
             Current password
@@ -192,15 +192,15 @@ export function AccountSettings({ account }: { account: Account }) {
         </form>
       </section>
       <section className="border-b border-slate-200 py-6 dark:border-neutral-800">
-        <h2 className="mb-[10px] text-[15px] font-semibold">Google sign-in</h2>
+        <h2 className="mb-[10px] text-base font-semibold">Google sign-in</h2>
         {account.googleConnected ? (
-          <p className="my-[5px] text-[13px] text-slate-600 dark:text-neutral-400">
+          <p className="my-[5px] text-sm text-slate-600 dark:text-neutral-400">
             Connected Google account:{' '}
             {account.googleEmail ?? 'Email will appear after you sign in with Google again.'}
           </p>
         ) : (
           <>
-            <p className="my-[5px] text-[13px] text-slate-600 dark:text-neutral-400">
+            <p className="my-[5px] text-sm text-slate-600 dark:text-neutral-400">
               Connect a Google account to sign in to CloudBox.
             </p>
             <button className={driveButton} disabled={busy} onClick={() => void linkGoogle()}>
@@ -210,10 +210,10 @@ export function AccountSettings({ account }: { account: Account }) {
         )}
       </section>
       <section className="border-b border-slate-200 py-6 dark:border-neutral-800">
-        <h2 className="mb-[10px] text-[15px] font-semibold text-red-700 dark:text-red-400">
+        <h2 className="mb-[10px] text-base font-semibold text-red-700 dark:text-red-400">
           Delete account
         </h2>
-        <p className="my-[5px] text-[13px] text-slate-600 dark:text-neutral-400">
+        <p className="my-[5px] text-sm text-slate-600 dark:text-neutral-400">
           Account deletion permanently removes your CloudBox account and its files and folders.
         </p>
         <button
@@ -229,7 +229,7 @@ export function AccountSettings({ account }: { account: Account }) {
       </section>
       {deleteOpen && (
         <Modal title="Delete your account?" close={() => setDeleteOpen(false)}>
-          <p className="mb-4 text-[13px] leading-[1.55] text-slate-600 dark:text-neutral-400">
+          <p className="mb-4 text-sm leading-[1.55] text-slate-600 dark:text-neutral-400">
             This permanently removes your account and all associated files and folders. You cannot
             undo this action.
           </p>

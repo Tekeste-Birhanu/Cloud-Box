@@ -32,7 +32,7 @@ The type views are fixed virtual views, not real folders. Each gathers matching 
 
 On mobile, My Files and Favorites are in the bottom navigation bar; Recent and Trash are in the navigation drawer, which also shows a storage-usage meter. On desktop, the sidebar contains My Files, Recent, Favorites, and Trash, with the storage-usage meter at the bottom. Account actions are opened from the top-bar avatar on both layouts.
 
-My Files presents the type view grid above the user's regular folders. Each new account starts with one real folder named My Folder. Users can create folders at the My Files root or open a folder to create a subfolder. Uploads can target My Files root or any selected folder, but not a type view. Pinned folders, when used, appear at the top of the regular folder list; pinning does not add a separate destination.
+My Files presents the type view grid above the user's regular folders. Each new account starts with one real folder named My Folder. Users can create folders at the My Files root or open a folder to create a subfolder. Uploads can target My Files root or any selected folder, but not a type view.
 
 ## 3. Main journeys
 Describe the main user goals and important alternate paths. Use the same format for each journey, omitting fields that genuinely do not apply.
@@ -61,10 +61,9 @@ Describe the main user goals and important alternate paths. Use the same format 
   3. Active files show a spinner; successful files show a check and clear after three seconds. Failed and cancelled files remain visible in the panel. A failed row offers Retry, which restarts only that file and preserves successful uploads.
   4. CloudBox identifies name conflicts and lets the user replace an existing file or keep both with a numbered name.
   5. The user can rename or move files and folders, and move folders through the regular folder hierarchy.
-  6. The user can pin a folder; pinned folders appear at the top of the regular folder list in My Files.
 - **Success outcome:** Files and folders are stored in the selected hierarchy, and uploaded files also appear in applicable type views.
 - **Failure and recovery:** Files that fail upload are identified individually and can be retried. Successful files remain. Folder or file name conflicts can be resolved without restarting rename or move. A folder cannot be moved into itself or a descendant.
-- **Related requirements:** F-02, F-03, F-05, F-06, F-07, F-08, F-14, F-17, F-18, F-19, F-20
+- **Related requirements:** F-02, F-03, F-05, F-06, F-07, F-08, F-17, F-18, F-19, F-20
 
 ### J-03 — Find and use files
 - **Actor / role:** Signed-in user
@@ -120,7 +119,7 @@ List destinations where they clarify application structure or access boundaries 
 Document states that materially affect the user experience or recovery. Presentation details belong in `DESIGN.md`.
 - **Loading:** Show progress while folder contents, type results, search, and file operations are loading; preserve the selected destination during upload.
 - **Empty:** A new account has My Folder. An empty folder, type view, Favorites, Trash, or search result has a useful empty state and an appropriate next action.
-- **Success / confirmation:** Show a brief toast for simple successful actions such as rename, move, favorite, and pin. Account flows show completion in their resulting screen. Destructive actions use their confirmation flow before they happen.
+- **Success / confirmation:** Show a brief toast for simple successful actions such as rename, move, and favorite. Account flows show completion in their resulting screen. Destructive actions use their confirmation flow before they happen.
 - **Error:** Show errors beside the relevant field or action, identify what failed, and offer a safe retry or return path. Do not rely on a disappearing toast for errors.
 - **Unauthorized / unavailable:** Protected destinations require a valid session. Expired sessions return the user to sign-in; inaccessible or missing files are not exposed.
 - **Destructive action:** Moving to Trash happens immediately and shows a brief status toast. Permanent deletion and account deletion require confirmation that recovery is not possible.
@@ -128,7 +127,7 @@ Document states that materially affect the user experience or recovery. Presenta
 
 ## 6. Flow rules
 - Successful registration, sign-in, and password reset lead to My Files. Registration requires matching password and confirmation values; password confirmation is not sent to the API.
-- My Files is the signed-in landing destination. Its type views are above the regular folder list. Pinned folders appear first within the regular folder list.
+- My Files is the signed-in landing destination. Its type views are above the regular folder list.
 - Recent is a separate signed-in destination listing files uploaded or modified recently; it does not change their original folder locations.
 - Type views and format tabs filter the same underlying files; they do not change storage location. File actions apply to the original item and its original folder relationship unless the action explicitly moves or trashes it.
 - Uploads require an explicitly selected destination: My Files root or a real folder. Type views are not upload destinations.

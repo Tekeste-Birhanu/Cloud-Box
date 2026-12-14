@@ -101,7 +101,7 @@ export function ItemActionsMenu({ itemName, actions }: { itemName: string; actio
       {open && createPortal(
         <div
           ref={menuRef}
-          className={`fixed z-[60] grid w-[210px] gap-0.5 border border-slate-200 bg-white p-[5px] shadow-[0_8px_24px_rgba(15,23,42,0.12)] dark:border-neutral-700 dark:bg-neutral-900 dark:shadow-[0_8px_24px_rgba(0,0,0,0.35)] ${menuPosition.dark ? 'dark' : ''}`}
+          className={`fixed z-[60] grid w-[240px] gap-0.5 rounded-md border border-slate-200 bg-white p-[5px] shadow-[0_8px_24px_rgba(15,23,42,0.12)] dark:border-neutral-700 dark:bg-neutral-900 dark:shadow-[0_8px_24px_rgba(0,0,0,0.35)] ${menuPosition.dark ? 'dark' : ''}`}
           style={{ top: menuPosition.top, left: menuPosition.left, visibility: menuPosition.top === 0 ? 'hidden' : 'visible' }}
           aria-label={`${itemName} actions`}
           role="menu"
@@ -109,7 +109,7 @@ export function ItemActionsMenu({ itemName, actions }: { itemName: string; actio
           {actions.map((action) => (
             <button
               key={action.label}
-              className={`flex min-h-9 items-center gap-2 rounded-md border-0 bg-transparent px-2.5 text-left text-[13px] ${action.tone === 'danger' ? 'whitespace-nowrap text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950/40' : 'text-slate-700 hover:bg-blue-50 hover:text-blue-700 dark:text-neutral-200 dark:hover:bg-neutral-800 dark:hover:text-blue-200'}`}
+              className={`flex min-h-9 items-center gap-2 whitespace-nowrap rounded-md border-0 bg-transparent px-2.5 text-left text-[13px] ${action.tone === 'danger' ? 'text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950/40' : 'text-slate-700 hover:bg-blue-50 hover:text-blue-700 dark:text-neutral-200 dark:hover:bg-neutral-800 dark:hover:text-blue-200'}`}
               type="button"
               role="menuitem"
               onClick={() => {

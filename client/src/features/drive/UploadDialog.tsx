@@ -165,6 +165,13 @@ export function UploadDialog({
       return true
     } catch (requestError) {
       if (cancelledRowsRef.current.has(row.id)) return false
+      if (upload.uploadId) {
+        try {
+          await request(`/api/uploads/${upload.uploadId}`, { method: 'DELETE' })
+        } catch {
+          // Keep the original upload error visible; the reservation will expire if cancellation fails.
+        }
+      }
       updateRow(row.id, {
         status: 'failed',
         staged,

@@ -8,22 +8,94 @@ import { parseUuid, validateItemName } from '../shared/validation.js'
 type Transaction = Prisma.TransactionClient
 const ACCOUNT_QUOTA_BYTES = 1_000_000_000n
 
-export async function listFolderItems(accountId: string, parentId: string | null) {
+export type ItemListOptions = {
+  search?: string
+  type?: 'Photos' | 'Documents' | 'Videos' | 'Audio' | 'Others'
+  documentTab?: 'all' | 'word' | 'pdf' | 'spreadsheets' | 'presentations'
+  sort?: 'name' | 'date' | 'size' | 'type'
+  direction?: 'asc' | 'desc'
+  favorites?: boolean
+  recent?: boolean
+}
+
+export async function listFolderItems(accountId: string, parentId: string | null, options: ItemListOptions = {}) {
   if (parentId) await requireActiveFolder(prisma, accountId, parentId)
-  return prisma.driveItem.findMany({
-    where: { ownerId: accountId, parentId, trashedAt: null },
-    orderBy: [{ kind: 'desc' }, { nameKey: 'asc' }],
+  const where: Prisma.DriveItemWhereInput = {
+    ownerId: accountId,
+    trashedAt: null,
+    ...(options.search !== undefined
+      ? { name: { contains: options.search, mode: 'insensitive' } }
+      : options.type || options.favorites || options.recent
+        ? {}
+        : { parentId }),
+    ...(options.favorites ? { kind: 'FILE', isFavorite: true } : {}),
+    ...(options.recent ? { kind: 'FILE' } : {}),
+  }
+  const rows = await prisma.driveItem.findMany({
+    where,
+    orderBy: [{ nameKey: 'asc' }, { id: 'asc' }],
     select: {
       id: true,
       parentId: true,
       name: true,
+      nameKey: true,
       kind: true,
       isFavorite: true,
-      isPinned: true,
       createdAt: true,
       updatedAt: true,
+      content: { select: { mimeType: true, sizeBytes: true } },
+      parent: { select: { name: true } },
     },
   })
+  let filtered = rows.filter((row) => row.kind === 'FILE' || (!options.type && !options.favorites && !options.recent))
+  if (options.type) filtered = filtered.filter((row) => row.kind === 'FILE' && classifyFileType(row.name) === options.type)
+  if (options.documentTab && options.documentTab !== 'all') {
+    const extensions: Record<NonNullable<ItemListOptions['documentTab']>, string[]> = {
+      all: [], word: ['doc', 'docx'], pdf: ['pdf'], spreadsheets: ['xls', 'xlsx', 'csv'], presentations: ['ppt', 'pptx'],
+    }
+    filtered = filtered.filter((row) => extensions[options.documentTab!].includes(fileExtension(row.name)))
+  }
+  const direction = options.direction === 'desc' ? -1 : 1
+  const compareName = (a: (typeof filtered)[number], b: (typeof filtered)[number]) =>
+    direction * a.nameKey.localeCompare(b.nameKey) || a.id.localeCompare(b.id)
+  if (options.recent) {
+    filtered.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || a.id.localeCompare(b.id))
+  } else if (options.sort === 'date') {
+    filtered.sort((a, b) => direction * (a.updatedAt.getTime() - b.updatedAt.getTime()) || compareName(a, b))
+  } else if (options.sort === 'size') {
+    filtered.sort((a, b) => {
+      if (a.kind !== b.kind) return a.kind === 'FOLDER' ? -1 : 1
+      if (a.kind === 'FOLDER' && b.kind === 'FOLDER') return compareName(a, b)
+      const aSize = a.content?.sizeBytes ?? 0n
+      const bSize = b.content?.sizeBytes ?? 0n
+      return direction * (aSize < bSize ? -1 : aSize > bSize ? 1 : 0) || compareName(a, b)
+    })
+  } else if (options.sort === 'type') {
+    filtered.sort((a, b) => {
+      if (a.kind !== b.kind) return a.kind === 'FOLDER' ? -1 : 1
+      if (a.kind === 'FOLDER' && b.kind === 'FOLDER') return compareName(a, b)
+      const comparison = (a.content?.mimeType ?? '').localeCompare(b.content?.mimeType ?? '')
+      return direction * comparison || compareName(a, b)
+    })
+  } else {
+    filtered.sort((a, b) => {
+      if (options.search === undefined && a.kind !== b.kind) return a.kind === 'FOLDER' ? -1 : 1
+      return compareName(a, b)
+    })
+  }
+  return filtered.map(({ content, parent, ...row }) => ({
+    ...row,
+    sizeBytes: content?.sizeBytes.toString() ?? null,
+    mimeType: content?.mimeType ?? null,
+    parentName: parent?.name ?? null,
+  }))
+}
+
+export async function setQuickAccess(accountId: string, itemId: string, isFavorite: boolean) {
+  const item = await prisma.driveItem.findFirst({ where: { id: itemId, ownerId: accountId, trashedAt: null }, select: { kind: true } })
+  if (!item || item.kind !== 'FILE')
+    throw new HttpError(404, 'ITEM_NOT_FOUND', 'This item is no longer available.')
+  return prisma.driveItem.update({ where: { ownerId_id: { ownerId: accountId, id: itemId } }, data: { isFavorite }, select: { id: true, isFavorite: true } })
 }
 
 export function listActiveFolders(accountId: string) {
@@ -298,14 +370,17 @@ export async function getTypeViewCounts(accountId: string) {
 type TypeViewName = 'Photos' | 'Documents' | 'Videos' | 'Audio' | 'Others'
 
 function classifyFileType(name: string): TypeViewName {
-  const extension = name.split('.').pop()?.toLowerCase() ?? ''
+  const extension = fileExtension(name)
   if (['jpg', 'jpeg', 'png', 'webp'].includes(extension)) return 'Photos'
-  if (['pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'ppt', 'pptx'].includes(extension))
+  if (extension === 'pdf') return 'Documents'
+  if (['doc', 'docx', 'xls', 'xlsx', 'csv', 'ppt', 'pptx'].includes(extension))
     return 'Documents'
   if (extension === 'mp3') return 'Audio'
   if (['mp4', 'webm'].includes(extension)) return 'Videos'
   return 'Others'
 }
+
+function fileExtension(name: string) { return name.split('.').pop()?.toLowerCase() ?? '' }
 
 export async function createFolder(accountId: string, input: { name: unknown; parentId: unknown }) {
   const { name, nameKey } = validateItemName(input.name)

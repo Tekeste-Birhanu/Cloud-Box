@@ -1,5 +1,7 @@
 # Deployment operations
 
+> **Status:** This document describes the earlier Google Cloud Scheduler and Cloud Run deployment approach. Production hosting and object-storage providers have not been selected, and this procedure is not part of the current local RustFS setup. Revisit it after deployment providers are agreed.
+
 ## Configure automatic cleanup
 
 CloudBox uses an hourly Google Cloud Scheduler job to invoke the protected maintenance endpoint. The job removes expired Trash items and cleans up abandoned or permanently deleted storage objects.
@@ -14,13 +16,13 @@ CloudBox uses an hourly Google Cloud Scheduler job to invoke the protected maint
   - Update the Cloud Run service and its access policy.
   - Create and update Cloud Scheduler jobs.
 
-### Keep R2 private
+### Keep object storage private
 
-- Disable public bucket access and `r2.dev` access.
+- Disable public bucket access and provider-hosted public access URLs.
 - Do not attach a public custom domain to the bucket.
-- Keep R2 credentials on the API and streaming services; never expose them to the client.
+- Keep object-storage credentials on the API and streaming services; never expose them to the client.
 - Scope credentials to the CloudBox bucket. Grant only the required read, write, delete, and multipart operations, including `ListMultipartUploads` and `AbortMultipartUpload` for cleanup.
-- Verify the bucket's public-access setting in Cloudflare before serving user files.
+- Verify the bucket's public-access setting with the selected provider before serving user files.
 
 ### Create or update the cleanup job
 

@@ -1,13 +1,17 @@
-import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import {
   FolderIcon,
+  DownloadIcon,
+  EyeIcon,
   MoveIcon,
   NewFolderIcon,
   PlusIcon,
   RenameIcon,
+  StarIcon,
+  SortDirectionIcon,
   TrashIcon,
   UploadIcon,
 } from '../../components/icons'
@@ -15,6 +19,7 @@ import { Modal } from '../../components/Modal'
 import { AutoDismissStatus } from '../../components/AutoDismissStatus'
 import { ItemActionsMenu } from '../../components/ItemActionsMenu'
 import { FolderDestinationPicker } from './FolderDestinationPicker'
+import { FileViewer } from './FileViewer'
 import { UploadDialog, type UploadProgress } from './UploadDialog'
 import { request } from '../../lib/api'
 import { authError, dialogInput, driveButton, primaryButton } from '../../lib/ui'
@@ -30,12 +35,41 @@ const typeViews = [
   { name: 'Others', label: 'Other files' },
 ] as const
 
+type SortField = 'name' | 'date' | 'size' | 'type'
+type SortDirection = 'asc' | 'desc'
+const sortFieldLabels: Record<SortField, string> = {
+  name: 'Name',
+  date: 'Date',
+  size: 'Size',
+  type: 'Type',
+}
+
+function readSortPreference(): { sort: SortField; direction: SortDirection } {
+  try {
+    const value = JSON.parse(window.localStorage.getItem('cloudbox-drive-sort') ?? 'null') as { sort?: string; direction?: string } | null
+    return {
+      sort: value?.sort === 'date' || value?.sort === 'size' || value?.sort === 'type' ? value.sort : 'name',
+      direction: value?.direction === 'desc' ? 'desc' : 'asc',
+    }
+  } catch {
+    return { sort: 'name', direction: 'asc' }
+  }
+}
+
 type UploadConflictChoice = 'replace' | 'keep-both' | 'cancel'
 type UploadConflictPrompt = {
   name: string
   canReplace: boolean
   choice: 'replace' | 'keep-both'
   resolve: (choice: UploadConflictChoice) => void
+}
+
+function formatFileSize(value: string) {
+  const bytes = Number(value)
+  if (!Number.isFinite(bytes) || bytes < 0) return ''
+  if (bytes < 1_000_000) return `${(bytes / 1_000).toFixed(bytes < 10_000 ? 1 : 0)} KB`
+  if (bytes < 1_000_000_000) return `${(bytes / 1_000_000).toFixed(bytes < 10_000_000 ? 1 : 0)} MB`
+  return `${(bytes / 1_000_000_000).toFixed(1)} GB`
 }
 
 function TypeViewIcon({ name, className }: { name: string; className?: string }) {
@@ -86,10 +120,12 @@ function TypeViewIcon({ name, className }: { name: string; className?: string })
 export function FolderBrowser() {
   const { registerNewMenuHandler } = useContext(DriveActionContext)
   const navigate = useNavigate()
+  const location = useLocation()
   const { folderId } = useParams()
   const [itemsByLocation, setItemsByLocation] = useState<Map<string, DriveItem[]>>(() => new Map())
   const [folders, setFolders] = useState<Folder[]>([])
   const [typeViewCounts, setTypeViewCounts] = useState<Record<string, number>>({})
+  const [loadedQueryKey, setLoadedQueryKey] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
   const [loadError, setLoadError] = useState<{ locationId: string | null; message: string } | null>(
     null,
@@ -107,17 +143,39 @@ export function FolderBrowser() {
   const [moveName, setMoveName] = useState('')
   const [moveNameVisible, setMoveNameVisible] = useState(false)
   const [actionError, setActionError] = useState('')
-  const [trashNotice, setTrashNotice] = useState<{ message: string; role: 'status' | 'alert' } | null>(null)
+  const [trashNotice, setTrashNotice] = useState<{
+    message: string
+    role: 'status' | 'alert'
+  } | null>(null)
   const [busy, setBusy] = useState(false)
   const saveInFlight = useRef(false)
   const addMenuRef = useRef<HTMLDivElement>(null)
   const addMenuTriggerRef = useRef<HTMLButtonElement>(null)
+  const sortControlRef = useRef<HTMLDivElement>(null)
+  const sortMenuTriggerRef = useRef<HTMLButtonElement>(null)
+  const sortMenuItemRefs = useRef<Array<HTMLButtonElement | null>>([])
   const uploadInputRef = useRef<HTMLInputElement>(null)
   const [typeView, setTypeView] = useState<string | null>(null)
   const [folderView, setFolderView] = useState<DriveView>(readDriveView)
+  const [sort, setSort] = useState<SortField>(() => readSortPreference().sort)
+  const [sortDirection, setSortDirection] = useState<SortDirection>(() => readSortPreference().direction)
+  const [sortMenuOpen, setSortMenuOpen] = useState(false)
+  const [documentTab, setDocumentTab] = useState<
+    'all' | 'word' | 'pdf' | 'spreadsheets' | 'presentations'
+  >('all')
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null)
+  const activeTypeView = location.pathname === '/my-files' ? typeView : null
 
   useEffect(() => {
-    if (!typeView) {
+    try {
+      window.localStorage.setItem('cloudbox-drive-sort', JSON.stringify({ sort, direction: sortDirection }))
+    } catch {
+      // Keep the selection for this visit if browser storage is unavailable.
+    }
+  }, [sort, sortDirection])
+
+  useEffect(() => {
+    if (!activeTypeView) {
       registerNewMenuHandler(() => {
         setAddMenuPlacement('sidebar')
         setAddMenuOpen((open) => !open)
@@ -126,7 +184,7 @@ export function FolderBrowser() {
       registerNewMenuHandler(null)
     }
     return () => registerNewMenuHandler(null)
-  }, [registerNewMenuHandler, typeView])
+  }, [registerNewMenuHandler, activeTypeView])
 
   useEffect(() => {
     if (!addMenuOpen) return
@@ -163,6 +221,47 @@ export function FolderBrowser() {
   }, [addMenuOpen, addMenuPlacement])
 
   useEffect(() => {
+    if (!sortMenuOpen) return
+    const routeIsFileView = Boolean(
+      activeTypeView ||
+      location.pathname === '/search' ||
+      location.pathname === '/recent' ||
+      location.pathname === '/favorites',
+    )
+    const listingHasFiles = (itemsByLocation.get(folderId ?? '') ?? []).some(
+      (item) => item.kind === 'FILE',
+    )
+    const fields: readonly SortField[] =
+      routeIsFileView || listingHasFiles
+        ? ['name', 'date', 'size', 'type']
+        : ['name', 'date']
+    const selectedField = fields.includes(sort) ? sort : 'name'
+    sortMenuItemRefs.current[fields.indexOf(selectedField)]?.focus()
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !sortControlRef.current?.contains(event.target)) {
+        setSortMenuOpen(false)
+      }
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSortMenuOpen(false)
+        sortMenuTriggerRef.current?.focus()
+      }
+    }
+    const closeWhenHidden = () => {
+      if (document.hidden) setSortMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    document.addEventListener('keydown', closeOnEscape)
+    document.addEventListener('visibilitychange', closeWhenHidden)
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside)
+      document.removeEventListener('keydown', closeOnEscape)
+      document.removeEventListener('visibilitychange', closeWhenHidden)
+    }
+  }, [sortMenuOpen, sort, activeTypeView, location.pathname, itemsByLocation, folderId])
+
+  useEffect(() => {
     let active = true
     void Promise.all([
       request<{ folders: Folder[] }>('/api/folders'),
@@ -191,12 +290,32 @@ export function FolderBrowser() {
   useEffect(() => {
     let active = true
     const locationId = folderId ?? ''
-    void request<{ items: DriveItem[] }>(
-      `/api/items${folderId ? `?parentId=${encodeURIComponent(folderId)}` : ''}`,
-    )
+    const queryKey = [
+      folderId ?? '',
+      location.pathname,
+      location.search,
+      activeTypeView ?? '',
+      documentTab,
+      sort,
+      sortDirection,
+    ].join('|')
+    const params = new URLSearchParams()
+    if (folderId) params.set('parentId', folderId)
+    const search = new URLSearchParams(location.search).get('q')
+    if (location.pathname === '/search' && search) params.set('q', search)
+    if (activeTypeView) {
+      params.set('type', activeTypeView)
+      if (activeTypeView === 'Documents') params.set('tab', documentTab)
+    }
+    if (location.pathname === '/recent') params.set('view', 'recent')
+    if (location.pathname === '/favorites') params.set('view', 'favorites')
+    params.set('sort', sort)
+    params.set('direction', sortDirection)
+    void request<{ items: DriveItem[] }>(`/api/items?${params}`)
       .then(({ items: nextItems }) => {
         if (active) {
           setItemsByLocation((current) => new Map(current).set(locationId, nextItems))
+          setLoadedQueryKey(queryKey)
           setLoadError((current) => (current?.locationId === locationId ? null : current))
         }
       })
@@ -211,10 +330,20 @@ export function FolderBrowser() {
     return () => {
       active = false
     }
-  }, [folderId, reloadKey])
+  }, [
+    folderId,
+    reloadKey,
+    activeTypeView,
+    location.pathname,
+    location.search,
+    sort,
+    sortDirection,
+    documentTab,
+  ])
 
   function refresh() {
     setItemsByLocation(new Map())
+    setLoadedQueryKey('')
     setLoadError(null)
     setReloadKey((value) => value + 1)
   }
@@ -225,7 +354,16 @@ export function FolderBrowser() {
     loadError && (loadError.locationId === null || loadError.locationId === locationId)
       ? loadError.message
       : ''
-  const loading = !itemsByLocation.has(locationId) && !error
+  const queryKey = [
+    folderId ?? '',
+    location.pathname,
+    location.search,
+    activeTypeView ?? '',
+    documentTab,
+    sort,
+    sortDirection,
+  ].join('|')
+  const loading = loadedQueryKey !== queryKey && !error
 
   const folderMap = useMemo(() => new Map(folders.map((folder) => [folder.id, folder])), [folders])
   const current = folderId ? folderMap.get(folderId) : undefined
@@ -239,8 +377,9 @@ export function FolderBrowser() {
     return result
   }, [current, folderMap])
   const parentFolder = breadcrumbs.length > 1 ? breadcrumbs[breadcrumbs.length - 2] : undefined
-  const folderRows = currentItems.filter((item) => item.kind === 'FOLDER')
   const fileRows = currentItems.filter((item) => item.kind === 'FILE')
+  const closeViewer = useCallback(() => setViewerIndex(null), [])
+  const changeViewerIndex = useCallback((index: number) => setViewerIndex(index), [])
   function changeFolderView(view: DriveView) {
     setFolderView(view)
     saveDriveView(view)
@@ -268,7 +407,10 @@ export function FolderBrowser() {
       refresh()
     } catch (requestError) {
       setTrashNotice({
-        message: requestError instanceof Error ? requestError.message : 'Could not move this item to Trash.',
+        message:
+          requestError instanceof Error
+            ? requestError.message
+            : 'Could not move this item to Trash.',
         role: 'alert',
       })
     } finally {
@@ -337,11 +479,146 @@ export function FolderBrowser() {
     }
   }
 
-  const showViewToggle = !typeView && !loading && !error && currentItems.length > 0
+  const virtualListing = Boolean(
+    activeTypeView ||
+    location.pathname === '/search' ||
+    location.pathname === '/recent' ||
+    location.pathname === '/favorites',
+  )
+  const showViewToggle = !loading && !error
+  const sortFields: SortField[] =
+    virtualListing || fileRows.length > 0 || loading || Boolean(error)
+      ? ['name', 'date', 'size', 'type']
+      : ['name', 'date']
+  const visibleSort = sortFields.includes(sort) ? sort : 'name'
+  const pageTitle =
+    activeTypeView ??
+    (location.pathname === '/search'
+      ? 'Search results'
+      : location.pathname === '/recent'
+        ? 'Recent'
+        : location.pathname === '/favorites'
+          ? 'Favorites'
+          : (current?.name ?? 'My Files'))
+  const sortMenuOptions: Array<{ label: string; checked: boolean; select: () => void }> = [
+    ...sortFields.map((field) => ({
+      label: sortFieldLabels[field],
+      checked: visibleSort === field,
+      select: () => setSort(field),
+    })),
+    { label: 'Ascending', checked: sortDirection === 'asc', select: () => setSortDirection('asc') },
+    { label: 'Descending', checked: sortDirection === 'desc', select: () => setSortDirection('desc') },
+  ]
+  const sortControl = (
+    <div ref={sortControlRef} className="relative shrink-0">
+      <button
+        ref={sortMenuTriggerRef}
+        className="inline-flex h-10 min-w-[92px] max-[760px]:h-11 max-[760px]:min-w-[92px] max-[760px]:p-0 items-center justify-center gap-2 rounded-lg border-0 bg-transparent px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-neutral-200 dark:hover:bg-neutral-800"
+        type="button"
+        aria-label={`Sort by ${sortFieldLabels[visibleSort]}, ${sortDirection === 'asc' ? 'ascending' : 'descending'}`}
+        aria-haspopup="menu"
+        aria-expanded={sortMenuOpen}
+        aria-controls="drive-sort-menu"
+        title={`Sort by ${sortFieldLabels[visibleSort]}, ${sortDirection === 'asc' ? 'ascending' : 'descending'}`}
+        onClick={() => setSortMenuOpen((open) => !open)}
+      >
+        <span className="inline-flex items-center gap-2 whitespace-nowrap max-[760px]:h-9 max-[760px]:justify-center max-[760px]:rounded-md max-[760px]:px-2">
+          {sortFieldLabels[visibleSort]}
+          <SortDirectionIcon className="h-5 w-5 shrink-0 max-[760px]:h-4 max-[760px]:w-4" direction={sortDirection} />
+        </span>
+      </button>
+      {sortMenuOpen && (
+        <div
+          id="drive-sort-menu"
+          className="absolute top-full left-0 z-50 mt-2 grid w-52 max-[760px]:max-w-[calc(100vw-2rem)] gap-1 rounded-md border border-slate-200 bg-white p-1.5 shadow-lg dark:border-neutral-700 dark:bg-neutral-900 min-[761px]:right-0 min-[761px]:left-auto"
+          role="menu"
+          aria-label="Sort options"
+          onKeyDown={(event) => {
+            const options = sortMenuItemRefs.current.filter((item): item is HTMLButtonElement => item !== null)
+            const currentIndex = options.indexOf(document.activeElement as HTMLButtonElement)
+            let nextIndex: number | null = null
+            if (event.key === 'ArrowDown') nextIndex = (currentIndex + 1) % options.length
+            else if (event.key === 'ArrowUp') nextIndex = (currentIndex - 1 + options.length) % options.length
+            else if (event.key === 'Home') nextIndex = 0
+            else if (event.key === 'End') nextIndex = options.length - 1
+            if (nextIndex !== null) {
+              event.preventDefault()
+              options[nextIndex]?.focus()
+            } else if (event.key === 'Tab') {
+              setSortMenuOpen(false)
+            }
+          }}
+        >
+          <div role="group" aria-label="Sort by">
+            <p className="m-0 px-2 py-1 text-xs font-semibold text-slate-500 dark:text-neutral-400">Sort by</p>
+            {sortMenuOptions.slice(0, sortFields.length).map((option, index) => (
+              <button
+                key={option.label}
+                ref={(element) => { sortMenuItemRefs.current[index] = element }}
+                className={`flex min-h-9 w-full items-center justify-between rounded-md px-2 text-left text-sm ${option.checked ? 'bg-blue-50 font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-200' : 'text-slate-700 hover:bg-slate-50 dark:text-neutral-200 dark:hover:bg-neutral-800'}`}
+                type="button"
+                role="menuitemradio"
+                aria-checked={option.checked}
+                tabIndex={-1}
+                onClick={() => {
+                  option.select()
+                  setSortMenuOpen(false)
+                  sortMenuTriggerRef.current?.focus()
+                }}
+              >
+                {option.label}
+                {option.checked && <span aria-hidden="true">✓</span>}
+              </button>
+            ))}
+          </div>
+          <div className="my-1 border-t border-slate-200 dark:border-neutral-700" role="separator" />
+          <div role="group" aria-label="Order">
+            <p className="m-0 px-2 py-1 text-xs font-semibold text-slate-500 dark:text-neutral-400">Order</p>
+            {sortMenuOptions.slice(sortFields.length).map((option, index) => (
+              <button
+                key={option.label}
+                ref={(element) => { sortMenuItemRefs.current[index + sortFields.length] = element }}
+                className={`flex min-h-9 w-full items-center justify-between rounded-md px-2 text-left text-sm ${option.checked ? 'bg-blue-50 font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-200' : 'text-slate-700 hover:bg-slate-50 dark:text-neutral-200 dark:hover:bg-neutral-800'}`}
+                type="button"
+                role="menuitemradio"
+                aria-checked={option.checked}
+                tabIndex={-1}
+                onClick={() => {
+                  option.select()
+                  setSortMenuOpen(false)
+                  sortMenuTriggerRef.current?.focus()
+                }}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <SortDirectionIcon className="h-4 w-4" direction={index === 0 ? 'asc' : 'desc'} />
+                  {option.label}
+                </span>
+                {option.checked && <span aria-hidden="true">✓</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+  async function toggleFavorite(item: DriveItem) {
+    try {
+      await request(`/api/items/${item.id}/quick-access`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isFavorite: !item.isFavorite }),
+      })
+      refresh()
+    } catch (error) {
+      setLoadError({
+        locationId: folderId ?? '',
+        message: error instanceof Error ? error.message : 'Could not update this item.',
+      })
+    }
+  }
 
   return (
     <section className="relative flex h-full min-h-0 flex-col" aria-labelledby="folder-heading">
-      {!folderId && !typeView && (
+      {!folderId && !activeTypeView && location.pathname === '/my-files' && (
         <nav
           className="mt-3 mb-4 grid grid-cols-5 gap-3 max-[1100px]:grid-cols-3 max-[760px]:mt-2 max-[760px]:grid-cols-3 max-[760px]:gap-2"
           aria-label="File type views"
@@ -364,7 +641,7 @@ export function FolderBrowser() {
                 />
               </span>
               <span className="block min-w-0 max-[760px]:w-full">
-                <span className="block min-w-0 break-words text-sm font-medium leading-[1.3] max-[760px]:text-xs">
+                <span className="block min-w-0 break-words text-sm font-medium leading-[1.3]">
                   {view.name}
                 </span>
                 <span className="mt-1 block whitespace-nowrap text-xs text-slate-500 dark:text-neutral-400 max-[760px]:mt-0.5">
@@ -377,21 +654,100 @@ export function FolderBrowser() {
         </nav>
       )}
       <DrivePageHeader
-        title={typeView ?? current?.name ?? 'My Files'}
+        title={pageTitle}
         titleId="folder-heading"
-        backHref={folderId ? (parentFolder ? `/my-files/${parentFolder.id}` : '/my-files') : undefined}
+        backHref={
+          folderId ? (parentFolder ? `/my-files/${parentFolder.id}` : '/my-files') : undefined
+        }
+        onBack={activeTypeView ? () => setTypeView(null) : undefined}
         view={folderView}
         onViewChange={changeFolderView}
         showViewToggle={showViewToggle}
+        sortControl={location.pathname === '/recent' ? undefined : sortControl}
       />
-      {typeView && (
-        <div className="mt-7 grid justify-items-center gap-[14px] rounded-xl border border-dashed border-slate-300 px-5 py-9 text-center text-slate-500 dark:border-neutral-700 dark:text-neutral-400">
-          <p className="m-0 text-sm">Files in {typeView} will appear here.</p>
-          <button className={driveButton} onClick={() => setTypeView(null)}>
-            Back to My Files
-          </button>
+      {activeTypeView === 'Documents' && (
+        <div className="hide-scrollbar mb-3 ml-5 flex flex-wrap gap-1.5 max-[760px]:mb-2 max-[760px]:ml-0 max-[760px]:flex-nowrap max-[760px]:gap-1 max-[760px]:overflow-x-auto max-[760px]:overscroll-x-contain" role="tablist" aria-label="Document formats">
+          {(['all', 'word', 'pdf', 'spreadsheets', 'presentations'] as const).map((tab) => (
+            <button
+              key={tab}
+              id={`document-tab-${tab}`}
+              type="button"
+              role="tab"
+              aria-selected={documentTab === tab}
+              aria-controls="document-tabpanel"
+              tabIndex={documentTab === tab ? 0 : -1}
+              aria-label={
+                {
+                  all: 'All documents',
+                  word: 'Word documents',
+                  pdf: 'PDFs',
+                  spreadsheets: 'Spreadsheets',
+                  presentations: 'Presentations',
+                }[tab]
+              }
+              title={
+                {
+                  all: 'All documents',
+                  word: 'Word documents',
+                  pdf: 'PDFs',
+                  spreadsheets: 'Spreadsheets',
+                  presentations: 'Presentations',
+                }[tab]
+              }
+              className="inline-flex min-h-8 max-[760px]:min-h-11 shrink-0 items-center justify-center rounded-md border-0 bg-transparent p-0 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+              onClick={() => setDocumentTab(tab)}
+              onKeyDown={(event) => {
+                const tabs = ['all', 'word', 'pdf', 'spreadsheets', 'presentations'] as const
+                const currentIndex = tabs.indexOf(tab)
+                const nextIndex =
+                  event.key === 'ArrowRight'
+                    ? (currentIndex + 1) % tabs.length
+                    : event.key === 'ArrowLeft'
+                      ? (currentIndex - 1 + tabs.length) % tabs.length
+                      : event.key === 'Home'
+                        ? 0
+                        : event.key === 'End'
+                          ? tabs.length - 1
+                          : -1
+                if (nextIndex >= 0) {
+                  event.preventDefault()
+                  const nextTab = tabs[nextIndex]!
+                  setDocumentTab(nextTab)
+                  document.getElementById(`document-tab-${nextTab}`)?.focus()
+                }
+              }}
+            >
+              <span
+                className={`inline-flex min-h-8 items-center justify-center whitespace-nowrap rounded-md border px-2.5 transition-colors max-[760px]:h-9 max-[760px]:min-h-9 max-[760px]:px-2 ${
+                  documentTab === tab
+                    ? 'border-blue-600 bg-blue-600 text-white dark:border-blue-500 dark:bg-blue-600'
+                    : 'border-slate-300 text-slate-700 hover:bg-slate-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800'
+                }`}
+              >
+                <span className="max-[760px]:hidden">
+                  {{
+                    all: 'All',
+                    word: 'Word documents',
+                    pdf: 'PDFs',
+                    spreadsheets: 'Spreadsheets',
+                    presentations: 'Presentations',
+                  }[tab]}
+                </span>
+                <span className="hidden max-[760px]:inline">
+                  {{ all: 'All', word: 'Word', pdf: 'PDF', spreadsheets: 'Sheets', presentations: 'Slides' }[tab]}
+                </span>
+              </span>
+            </button>
+          ))}
         </div>
       )}
+      <div
+        className="flex min-h-0 flex-1 flex-col"
+        role={activeTypeView === 'Documents' ? 'tabpanel' : undefined}
+        id={activeTypeView === 'Documents' ? 'document-tabpanel' : undefined}
+        aria-labelledby={activeTypeView === 'Documents' ? `document-tab-${documentTab}` : undefined}
+        tabIndex={activeTypeView === 'Documents' ? 0 : undefined}
+      >
       {error && (
         <div
           className="mt-[22px] flex items-center justify-between gap-4 rounded-[9px] border border-red-200 bg-red-50 px-3.5 py-3 text-[13px] text-red-800"
@@ -401,30 +757,43 @@ export function FolderBrowser() {
           <button onClick={() => void refresh()}>Retry</button>
         </div>
       )}
-      {!typeView && loading ? (
+      {loading ? (
         <div
           className="mt-[26px] rounded-xl border border-dashed border-slate-300 px-5 py-[50px] text-center text-slate-800 dark:border-neutral-700 dark:text-neutral-200"
           role="status"
         >
-          Loading folders…
+          {virtualListing ? 'Loading files…' : 'Loading folders…'}
         </div>
-      ) : !typeView && !error && currentItems.length === 0 ? (
+      ) : !error && currentItems.length === 0 ? (
         <div className="mt-[26px] rounded-xl border border-dashed border-slate-300 px-5 py-[50px] text-center text-slate-800 dark:border-neutral-700 dark:text-neutral-200">
-          <h2 className="mb-[7px] mt-0 text-base font-semibold">This folder is empty</h2>
+          <h2 className="mb-[7px] mt-0 text-base font-semibold">
+            {virtualListing
+              ? location.pathname === '/search'
+                ? 'No results found'
+                : activeTypeView
+                  ? `No ${activeTypeView.toLowerCase()} files`
+                  : `No ${pageTitle.toLowerCase()} files`
+              : 'This folder is empty'}
+          </h2>
           <p className="m-0 text-[13px] text-slate-500 dark:text-neutral-400">
-            {folderId
-              ? 'Create a subfolder to organize this space.'
-              : 'Create a folder to start organizing your files.'}
+            {virtualListing
+              ? location.pathname === '/search'
+                ? 'No matching files or folders were found.'
+                : activeTypeView
+                  ? `No ${activeTypeView.toLowerCase()} files yet.`
+                  : 'Nothing here yet.'
+              : folderId
+                ? 'Create a subfolder to organize this space.'
+                : 'Create a folder to start organizing your files.'}
           </p>
         </div>
       ) : (
-        !typeView &&
         !error && (
           <div
             className={`drive-folder-list mt-0 min-h-0 min-w-0 w-full flex-1 overflow-x-hidden overflow-y-auto overscroll-contain ${folderView === 'list' ? '' : 'grid content-start grid-cols-[repeat(auto-fill,minmax(130px,1fr))] gap-2.5 min-[761px]:grid-cols-[repeat(auto-fill,minmax(200px,1fr))]'}`}
             role="list"
           >
-            {[...folderRows, ...fileRows].map((item) => (
+            {currentItems.map((item) => (
               <div
                 className={`relative flex min-h-[66px] min-w-0 items-center justify-between gap-3 border-b border-slate-100 px-4 py-2 last:border-b-0 hover:bg-slate-50 dark:border-neutral-800 dark:hover:bg-neutral-900 ${folderView === 'grid' ? 'h-28 rounded-xl border border-slate-200 p-4 dark:border-neutral-800' : 'max-[480px]:items-start max-[480px]:px-2.5 max-[480px]:py-[9px]'}`}
                 role="listitem"
@@ -438,13 +807,25 @@ export function FolderBrowser() {
                     <span className="grid h-[38px] w-[38px] shrink-0 place-items-center rounded-[9px] bg-blue-50 text-blue-600 dark:bg-blue-950 dark:text-blue-300">
                       <FolderIcon className="h-[21px] w-[21px]" />
                     </span>
-                    <span className="min-w-0 max-w-full overflow-hidden text-sm font-medium text-ellipsis whitespace-nowrap">
-                      {item.name}
+                    <span className="flex min-w-0 flex-col">
+                      <span className="max-w-full overflow-hidden text-sm font-medium text-ellipsis whitespace-nowrap">
+                        {item.name}
+                      </span>
+                      {virtualListing && item.parentName && (
+                        <span className="truncate text-xs text-slate-500 dark:text-neutral-400">
+                          in {item.parentName}
+                        </span>
+                      )}
                     </span>
                   </Link>
                 ) : (
-                  <div
-                    className={`flex min-h-12 min-w-0 flex-1 items-center gap-[13px] text-slate-700 dark:text-neutral-200 ${folderView === 'grid' ? 'flex-col items-start justify-center gap-2.5 pr-[34px]' : ''}`}
+                  <button
+                    className={`flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-[13px] border-0 bg-transparent p-0 text-left text-slate-700 dark:text-neutral-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 ${folderView === 'grid' ? 'flex-col items-start justify-center gap-2.5 pr-[34px]' : ''}`}
+                    type="button"
+                    onClick={() =>
+                      setViewerIndex(fileRows.findIndex((file) => file.id === item.id))
+                    }
+                    aria-label={`Open ${item.name}`}
                   >
                     <span
                       className="grid h-[38px] w-[38px] shrink-0 place-items-center rounded-[9px] bg-slate-100 text-slate-600 dark:bg-neutral-800 dark:text-neutral-300"
@@ -463,21 +844,70 @@ export function FolderBrowser() {
                         <path d="M14 3v5h5M9 13h6m-6 4h7" />
                       </svg>
                     </span>
-                    <span className="min-w-0 max-w-full overflow-hidden text-sm font-medium text-ellipsis whitespace-nowrap">
-                      {item.name}
+                    <span className="flex min-w-0 flex-col">
+                      <span className="max-w-full overflow-hidden text-sm font-medium text-ellipsis whitespace-nowrap">
+                        {item.name}
+                      </span>
+                      {virtualListing && (
+                        <span className="truncate text-xs text-slate-500 dark:text-neutral-400">
+                          {item.parentName ?? 'My Files'}
+                          {item.sizeBytes ? ` · ${formatFileSize(item.sizeBytes)}` : ''}
+                        </span>
+                      )}
                     </span>
-                  </div>
+                  </button>
                 )}
                 <div className={folderView === 'grid' ? 'absolute top-4 right-4' : 'shrink-0'}>
                   <ItemActionsMenu
                     itemName={item.name}
                     actions={[
-                      { label: 'Rename', icon: <RenameIcon className="h-5 w-5 shrink-0" />, onSelect: () => openDialog({ type: 'rename', item }) },
-                      { label: 'Move', icon: <MoveIcon className="h-5 w-5 shrink-0" />, onSelect: () => openDialog({ type: 'move', item }) },
-                      { label: 'Move to Trash', icon: <TrashIcon className="h-5 w-5 shrink-0" />, tone: 'danger', onSelect: () => {
-                      setActionError('')
-                      void moveToTrash(item)
-                      } },
+                      ...(item.kind === 'FILE'
+                        ? [
+                            {
+                              label: 'Preview',
+                              icon: <EyeIcon className="h-5 w-5 shrink-0" />,
+                              onSelect: () =>
+                                setViewerIndex(fileRows.findIndex((file) => file.id === item.id)),
+                            },
+                            {
+                              label: 'Download',
+                              icon: <DownloadIcon className="h-5 w-5 shrink-0" />,
+                              onSelect: () => {
+                                window.location.assign(
+                                  `/api/files/${encodeURIComponent(item.id)}/content?download=1`,
+                                )
+                              },
+                            },
+                          ]
+                        : []),
+                      ...(item.kind === 'FILE'
+                        ? [
+                            {
+                              label: item.isFavorite ? 'Remove from Favorites' : 'Add to Favorites',
+                              icon: <StarIcon className="h-5 w-5 shrink-0" />,
+                              onSelect: () => void toggleFavorite(item),
+                            },
+                          ]
+                        : []),
+                      {
+                        label: 'Rename',
+                        icon: <RenameIcon className="h-5 w-5 shrink-0" />,
+                        onSelect: () => openDialog({ type: 'rename', item }),
+                      },
+                      {
+                        label: 'Move',
+                        icon: <MoveIcon className="h-5 w-5 shrink-0" />,
+                        onSelect: () => openDialog({ type: 'move', item }),
+                      },
+                      {
+                        label: 'Move to Trash',
+                        icon: <TrashIcon className="h-5 w-5 shrink-0" />,
+                        tone: 'danger',
+                        onSelect: () => {
+                          setActionError('')
+                          void moveToTrash(item)
+                        },
+                      },
                     ]}
                   />
                 </div>
@@ -486,7 +916,8 @@ export function FolderBrowser() {
           </div>
         )
       )}
-      {!typeView && (
+      </div>
+      {!virtualListing &&
         createPortal(
           <div
             ref={addMenuRef}
@@ -523,7 +954,7 @@ export function FolderBrowser() {
             )}
             <button
               ref={addMenuTriggerRef}
-              className="grid h-14 w-14 place-items-center rounded-full border-0 bg-blue-600 text-white shadow-[0_6px_18px_rgba(15,23,42,0.24)] transition-[background-color,box-shadow,transform] hover:bg-blue-700 hover:shadow-[0_8px_22px_rgba(15,23,42,0.28)] active:scale-[0.96] active:bg-blue-800 min-[761px]:hidden"
+              className="grid h-12 w-12 place-items-center rounded-full border-0 bg-blue-600 text-white shadow-[0_4px_12px_rgba(15,23,42,0.2)] transition-[background-color,box-shadow,transform] hover:bg-blue-700 active:scale-[0.96] active:bg-blue-800 min-[761px]:hidden"
               type="button"
               aria-label="Add to this folder"
               aria-expanded={addMenuOpen}
@@ -538,10 +969,14 @@ export function FolderBrowser() {
             </button>
           </div>,
           document.body,
-        )
-      )}
+        )}
       {uploadProgress.length > 0 && (
-        <section className="absolute right-0 bottom-4 z-50 flex max-h-[38vh] w-[min(320px,100%)] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-neutral-700 dark:bg-neutral-900 sm:max-h-[50vh] sm:w-[min(380px,100%)]" aria-label="Upload activity" aria-live="polite" data-popup-obstacle>
+        <section
+          className="absolute right-0 bottom-4 z-50 flex max-h-[38vh] w-[min(320px,100%)] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-neutral-700 dark:bg-neutral-900 sm:max-h-[50vh] sm:w-[min(380px,100%)]"
+          aria-label="Upload activity"
+          aria-live="polite"
+          data-popup-obstacle
+        >
           <header className="flex items-center justify-between gap-3 border-b border-slate-100 bg-slate-50 px-3 py-2.5 dark:border-neutral-800 dark:bg-neutral-950 sm:px-4">
             <div className="flex min-w-0 items-center gap-2.5">
               <span className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-200">
@@ -549,70 +984,178 @@ export function FolderBrowser() {
               </span>
               <span className="min-w-0">
                 <span className="block text-sm font-semibold">Upload activity</span>
-                <span className="block text-xs text-slate-500 dark:text-neutral-400">{uploadProgress.length} {uploadProgress.length === 1 ? 'file' : 'files'}</span>
+                <span className="block text-xs text-slate-500 dark:text-neutral-400">
+                  {uploadProgress.length} {uploadProgress.length === 1 ? 'file' : 'files'}
+                </span>
               </span>
             </div>
-            <button className="grid h-8 w-8 shrink-0 place-items-center rounded-md border-0 bg-transparent text-slate-500 hover:bg-slate-200 hover:text-slate-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100" type="button" aria-label={uploadPanelCollapsed ? 'Expand upload activity' : 'Collapse upload activity'} title={uploadPanelCollapsed ? 'Expand upload activity' : 'Collapse upload activity'} aria-expanded={!uploadPanelCollapsed} onClick={() => setUploadPanelCollapsed((collapsed) => !collapsed)}>
-              <svg aria-hidden="true" className={`h-5 w-5 transition-transform ${uploadPanelCollapsed ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <button
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-md border-0 bg-transparent text-slate-500 hover:bg-slate-200 hover:text-slate-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+              type="button"
+              aria-label={
+                uploadPanelCollapsed ? 'Expand upload activity' : 'Collapse upload activity'
+              }
+              title={uploadPanelCollapsed ? 'Expand upload activity' : 'Collapse upload activity'}
+              aria-expanded={!uploadPanelCollapsed}
+              onClick={() => setUploadPanelCollapsed((collapsed) => !collapsed)}
+            >
+              <svg
+                aria-hidden="true"
+                className={`h-5 w-5 transition-transform ${uploadPanelCollapsed ? 'rotate-180' : ''}`}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
                 <path d="m6 9 6 6 6-6" />
               </svg>
             </button>
           </header>
-          {!uploadPanelCollapsed && <ul className="drive-folder-list upload-progress-list m-0 list-none space-y-0 overflow-y-auto p-0">
-            {uploadProgress.map((upload) => {
-              const isInProgress = !['Queued', 'Uploaded', 'Failed', 'Cancelled'].includes(upload.status)
-              return (
-              <li key={upload.id} className="group border-b border-slate-100 px-3 py-2.5 last:border-0 dark:border-neutral-800 sm:px-4 sm:py-3">
-                <div className="flex items-start justify-between gap-3">
-                  <span className="min-w-0 truncate text-sm font-medium">{upload.name}</span>
-                  <div className="flex shrink-0 items-center gap-2">
-                    {upload.status === 'Uploaded' ? (
-                      <span className="grid h-6 w-6 place-items-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" role="img" aria-label="Uploaded" title="Uploaded">
-                        <svg aria-hidden="true" className="h-4 w-4" viewBox="0 0 20 20" fill="none">
-                          <path d="m5 10.2 3.2 3.2L15.5 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
-                      </span>
-                    ) : isInProgress ? (
-                      <button className="relative grid h-6 w-6 place-items-center rounded-full border-0 bg-blue-100 text-blue-700 transition-colors group-hover:bg-slate-200 group-hover:text-slate-700 dark:bg-blue-950 dark:text-blue-200 dark:group-hover:bg-neutral-700 dark:group-hover:text-neutral-100" type="button" onClick={upload.cancel} aria-label={`Cancel upload of ${upload.name}`} title={`Uploading ${upload.name}; hover and click to cancel`}>
-                        <svg aria-hidden="true" className="h-4 w-4 animate-spin transition-opacity group-hover:opacity-0 group-focus-within:opacity-0" viewBox="0 0 20 20" fill="none">
-                          <circle cx="10" cy="10" r="7" stroke="currentColor" strokeOpacity="0.3" strokeWidth="2.5" />
-                          <path d="M17 10a7 7 0 0 0-7-7" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
-                        </svg>
-                        <svg aria-hidden="true" className="absolute h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100" viewBox="0 0 16 16" fill="none">
-                          <path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-                        </svg>
-                      </button>
-                    ) : upload.status === 'Queued' ? (
-                      <div className="relative grid h-6 w-[58px] shrink-0 place-items-center">
-                        <span className="text-xs text-blue-700 transition-opacity group-hover:opacity-0 group-focus-within:opacity-0 dark:text-blue-200">Queued</span>
-                        <button className="absolute right-0 grid h-6 w-6 place-items-center rounded-full border-0 bg-transparent text-slate-500 opacity-0 transition-colors group-hover:bg-slate-200 group-hover:text-slate-700 group-hover:opacity-100 group-focus-within:bg-slate-200 group-focus-within:text-slate-700 group-focus-within:opacity-100 dark:text-neutral-400 dark:group-hover:bg-neutral-700 dark:group-hover:text-neutral-100 dark:group-focus-within:bg-neutral-700 dark:group-focus-within:text-neutral-100" type="button" onClick={upload.cancel} aria-label={`Cancel upload of ${upload.name}`} title={`Cancel ${upload.name}`}>
-                          <svg aria-hidden="true" className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none">
-                            <path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-                          </svg>
-                        </button>
-                      </div>
-                    ) : (
-                    <div className="flex shrink-0 items-center gap-2">
-                      <span className={`text-xs ${upload.status === 'Failed' ? 'text-red-600 dark:text-red-300' : upload.status === 'Cancelled' ? 'text-slate-500 dark:text-neutral-400' : 'text-blue-700 dark:text-blue-300'}`}>
-                        {upload.status}
-                      </span>
-                      {upload.status === 'Failed' && (
-                        <div className="relative grid min-h-6 min-w-[54px] shrink-0 place-items-center">
-                          <span className="text-xs text-red-600 transition-opacity group-hover:opacity-0 group-focus-within:opacity-0 dark:text-red-300">Failed</span>
-                          <button className="absolute right-0 rounded-md border-0 bg-transparent px-2 py-1 text-xs font-medium text-blue-700 opacity-0 transition-colors hover:bg-blue-50 hover:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 dark:text-blue-300 dark:hover:bg-neutral-800" type="button" onClick={upload.retry} aria-label={`Retry upload of ${upload.name}`} title={`Retry ${upload.name}`}>
-                            Retry
+          {!uploadPanelCollapsed && (
+            <ul className="drive-folder-list upload-progress-list m-0 list-none space-y-0 overflow-y-auto p-0">
+              {uploadProgress.map((upload) => {
+                const isInProgress = !['Queued', 'Uploaded', 'Failed', 'Cancelled'].includes(
+                  upload.status,
+                )
+                return (
+                  <li
+                    key={upload.id}
+                    className="group border-b border-slate-100 px-3 py-2.5 last:border-0 dark:border-neutral-800 sm:px-4 sm:py-3"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <span className="min-w-0 truncate text-sm font-medium">{upload.name}</span>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {upload.status === 'Uploaded' ? (
+                          <span
+                            className="grid h-6 w-6 place-items-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                            role="img"
+                            aria-label="Uploaded"
+                            title="Uploaded"
+                          >
+                            <svg
+                              aria-hidden="true"
+                              className="h-4 w-4"
+                              viewBox="0 0 20 20"
+                              fill="none"
+                            >
+                              <path
+                                d="m5 10.2 3.2 3.2L15.5 6"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            </svg>
+                          </span>
+                        ) : isInProgress ? (
+                          <button
+                            className="relative grid h-6 w-6 place-items-center rounded-full border-0 bg-blue-100 text-blue-700 transition-colors group-hover:bg-slate-200 group-hover:text-slate-700 dark:bg-blue-950 dark:text-blue-200 dark:group-hover:bg-neutral-700 dark:group-hover:text-neutral-100"
+                            type="button"
+                            onClick={upload.cancel}
+                            aria-label={`Cancel upload of ${upload.name}`}
+                            title={`Uploading ${upload.name}; hover and click to cancel`}
+                          >
+                            <svg
+                              aria-hidden="true"
+                              className="h-4 w-4 animate-spin transition-opacity group-hover:opacity-0 group-focus-within:opacity-0"
+                              viewBox="0 0 20 20"
+                              fill="none"
+                            >
+                              <circle
+                                cx="10"
+                                cy="10"
+                                r="7"
+                                stroke="currentColor"
+                                strokeOpacity="0.3"
+                                strokeWidth="2.5"
+                              />
+                              <path
+                                d="M17 10a7 7 0 0 0-7-7"
+                                stroke="currentColor"
+                                strokeWidth="2.5"
+                                strokeLinecap="round"
+                              />
+                            </svg>
+                            <svg
+                              aria-hidden="true"
+                              className="absolute h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                            >
+                              <path
+                                d="m4 4 8 8M12 4l-8 8"
+                                stroke="currentColor"
+                                strokeWidth="1.7"
+                                strokeLinecap="round"
+                              />
+                            </svg>
                           </button>
-                        </div>
-                      )}
+                        ) : upload.status === 'Queued' ? (
+                          <div className="relative grid h-6 w-[58px] shrink-0 place-items-center">
+                            <span className="text-xs text-blue-700 transition-opacity group-hover:opacity-0 group-focus-within:opacity-0 dark:text-blue-200">
+                              Queued
+                            </span>
+                            <button
+                              className="absolute right-0 grid h-6 w-6 place-items-center rounded-full border-0 bg-transparent text-slate-500 opacity-0 transition-colors group-hover:bg-slate-200 group-hover:text-slate-700 group-hover:opacity-100 group-focus-within:bg-slate-200 group-focus-within:text-slate-700 group-focus-within:opacity-100 dark:text-neutral-400 dark:group-hover:bg-neutral-700 dark:group-hover:text-neutral-100 dark:group-focus-within:bg-neutral-700 dark:group-focus-within:text-neutral-100"
+                              type="button"
+                              onClick={upload.cancel}
+                              aria-label={`Cancel upload of ${upload.name}`}
+                              title={`Cancel ${upload.name}`}
+                            >
+                              <svg
+                                aria-hidden="true"
+                                className="h-3.5 w-3.5"
+                                viewBox="0 0 16 16"
+                                fill="none"
+                              >
+                                <path
+                                  d="m4 4 8 8M12 4l-8 8"
+                                  stroke="currentColor"
+                                  strokeWidth="1.7"
+                                  strokeLinecap="round"
+                                />
+                              </svg>
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex shrink-0 items-center gap-2">
+                            <span
+                              className={`text-xs ${upload.status === 'Failed' ? 'text-red-600 dark:text-red-300' : upload.status === 'Cancelled' ? 'text-slate-500 dark:text-neutral-400' : 'text-blue-700 dark:text-blue-300'}`}
+                            >
+                              {upload.status}
+                            </span>
+                            {upload.status === 'Failed' && (
+                              <div className="relative grid min-h-6 min-w-[54px] shrink-0 place-items-center">
+                                <span className="text-xs text-red-600 transition-opacity group-hover:opacity-0 group-focus-within:opacity-0 dark:text-red-300">
+                                  Failed
+                                </span>
+                                <button
+                                  className="absolute right-0 rounded-md border-0 bg-transparent px-2 py-1 text-xs font-medium text-blue-700 opacity-0 transition-colors hover:bg-blue-50 hover:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 dark:text-blue-300 dark:hover:bg-neutral-800"
+                                  type="button"
+                                  onClick={upload.retry}
+                                  aria-label={`Retry upload of ${upload.name}`}
+                                  title={`Retry ${upload.name}`}
+                                >
+                                  Retry
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </div>
+                    {upload.message && (
+                      <p className="mb-0 mt-1 text-xs text-red-600 dark:text-red-300">
+                        {upload.message}
+                      </p>
                     )}
-                  </div>
-                </div>
-                {upload.message && <p className="mb-0 mt-1 text-xs text-red-600 dark:text-red-300">{upload.message}</p>}
-              </li>
-              )
-            })}
-          </ul>}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
         </section>
       )}
       <input
@@ -653,9 +1196,13 @@ export function FolderBrowser() {
             setUploadProgress((current) => {
               const existingIndex = current.findIndex((item) => item.id === row.id)
               if (existingIndex < 0) return [...current, row]
-              return current.map((item, index) => index === existingIndex ? row : item)
+              return current.map((item, index) => (index === existingIndex ? row : item))
             })
-            if (row.status === 'Uploaded') window.setTimeout(() => setUploadProgress((current) => current.filter((item) => item.id !== row.id)), 3000)
+            if (row.status === 'Uploaded')
+              window.setTimeout(
+                () => setUploadProgress((current) => current.filter((item) => item.id !== row.id)),
+                3000,
+              )
           }}
         />
       )}
@@ -668,7 +1215,9 @@ export function FolderBrowser() {
           }}
         >
           <p className="mb-4 mt-0 text-sm leading-6 text-slate-600 dark:text-neutral-300">
-            <span className="font-medium text-slate-800 dark:text-neutral-100">{uploadConflict.name}</span>{' '}
+            <span className="font-medium text-slate-800 dark:text-neutral-100">
+              {uploadConflict.name}
+            </span>{' '}
             already exists in this folder. Choose what to do.
           </p>
           <div className="grid gap-2">
@@ -679,7 +1228,11 @@ export function FolderBrowser() {
                   type="radio"
                   name="upload-conflict-choice"
                   checked={uploadConflict.choice === 'replace'}
-                  onChange={() => setUploadConflict((current) => current ? { ...current, choice: 'replace' } : current)}
+                  onChange={() =>
+                    setUploadConflict((current) =>
+                      current ? { ...current, choice: 'replace' } : current,
+                    )
+                  }
                 />
                 <span>
                   <span className="block text-sm font-medium">Replace file</span>
@@ -695,7 +1248,11 @@ export function FolderBrowser() {
                 type="radio"
                 name="upload-conflict-choice"
                 checked={uploadConflict.choice === 'keep-both'}
-                onChange={() => setUploadConflict((current) => current ? { ...current, choice: 'keep-both' } : current)}
+                onChange={() =>
+                  setUploadConflict((current) =>
+                    current ? { ...current, choice: 'keep-both' } : current,
+                  )
+                }
               />
               <span>
                 <span className="block text-sm font-medium">Keep both</span>
@@ -826,6 +1383,15 @@ export function FolderBrowser() {
             </form>
           )}
         </Modal>
+      )}
+      {viewerIndex !== null && fileRows[viewerIndex] && (
+        <FileViewer
+          key={fileRows[viewerIndex].id}
+          files={fileRows}
+          index={viewerIndex}
+          onChange={changeViewerIndex}
+          close={closeViewer}
+        />
       )}
     </section>
   )

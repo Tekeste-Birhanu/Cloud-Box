@@ -68,7 +68,6 @@ model DriveItem {
   updatedAt          DateTime            @updatedAt @db.Timestamptz(6)
   trashedAt          DateTime?           @db.Timestamptz(6)
   isFavorite         Boolean             @default(false)
-  isPinned           Boolean             @default(false)
   owner              User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   parent             DriveItem?          @relation("DriveItemTree", fields: [ownerId, parentId], references: [ownerId, id], onDelete: Cascade)
   children           DriveItem[]         @relation("DriveItemTree")
@@ -133,7 +132,7 @@ model UploadReservation {
   destination      DriveItem?              @relation("UploadDestination", fields: [userId, parentId], references: [ownerId, id], onDelete: Cascade)
   replacement      DriveItem?              @relation("UploadReplacement", fields: [userId, replaceItemId], references: [ownerId, id], onDelete: Cascade)
 
-  @@unique([replaceItemId], where: raw("\"replaceItemId\" IS NOT NULL AND \"status\" IN ('ACTIVE', 'STREAMING', 'STAGED')"), map: "UploadReservation_one_live_replacement_key")
+  @@unique([replaceItemId], where: raw("\"replaceItemId\" IS NOT NULL AND \"status\" = ANY (ARRAY['ACTIVE'::\"UploadReservationStatus\", 'STREAMING'::\"UploadReservationStatus\", 'STAGED'::\"UploadReservationStatus\"])"), map: "UploadReservation_one_live_replacement_key")
   @@index([userId, status, expiresAt], map: "UploadReservation_user_status_expiresAt_idx")
   @@index([status, expiresAt], map: "UploadReservation_status_expiresAt_idx")
   @@map("UploadReservation")
@@ -148,6 +147,17 @@ model StorageCleanup {
 
   @@index([availableAt, createdAt], map: "StorageCleanup_availableAt_createdAt_idx")
   @@map("StorageCleanup")
+}
+
+model RateLimitCounter {
+  scope   String   @db.Text
+  key     String   @db.Text
+  hits    Int      @default(0)
+  resetAt DateTime @db.Timestamptz(6)
+
+  @@id([scope, key])
+  @@index([resetAt], map: "RateLimitCounter_resetAt_idx")
+  @@map("RateLimitCounter")
 }
 
 model Session {
