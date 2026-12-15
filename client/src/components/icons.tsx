@@ -366,3 +366,22 @@ export function ListViewIcon({ className }: { className?: string }) {
     </svg>
   )
 }
+
+export function MusicNoteIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+    >
+      <path d="M9 18V6.8L18 5v10.5" />
+      <ellipse cx="6.5" cy="18" rx="2.5" ry="2" />
+      <ellipse cx="15.5" cy="15.5" rx="2.5" ry="2" />
+    </svg>
+  )
+}

@@ -33,7 +33,9 @@ export function FileViewer({
   const indexRef = useRef(index)
   const [mediaError, setMediaError] = useState('')
   const src = `/api/files/${encodeURIComponent(file.id)}/content`
-  const canPreview = previewTypes.has(file.mimeType ?? '')
+  const isMp3 = file.name.toLowerCase().endsWith('.mp3')
+  const isAudio = file.mimeType === 'audio/mpeg' || isMp3
+  const canPreview = previewTypes.has(file.mimeType ?? '') || isMp3
   const isPdf = file.mimeType === 'application/pdf'
 
   useEffect(() => {
@@ -52,8 +54,16 @@ export function FileViewer({
     const handleKeyDown = (event: KeyboardEvent) => {
       const currentIndex = indexRef.current
       if (event.key === 'Escape') closeRef.current()
-      if (event.key === 'ArrowLeft' && currentIndex > 0) changeRef.current(currentIndex - 1)
-      if (event.key === 'ArrowRight' && currentIndex < filesRef.current.length - 1)
+      const targetIsControl =
+        event.target instanceof Element &&
+        Boolean(event.target.closest('input, textarea, select, button, [contenteditable="true"]'))
+      if (!targetIsControl && event.key === 'ArrowLeft' && currentIndex > 0)
+        changeRef.current(currentIndex - 1)
+      if (
+        !targetIsControl &&
+        event.key === 'ArrowRight' &&
+        currentIndex < filesRef.current.length - 1
+      )
         changeRef.current(currentIndex + 1)
       if (event.key === 'Tab') {
         const root = closeButton.current?.closest('[role="dialog"]')
@@ -137,23 +147,17 @@ export function FileViewer({
                   )
                 }
               />
-            ) : file.mimeType === 'audio/mpeg' ? (
-              <div className="w-full max-w-xl rounded-lg border border-neutral-700 p-6 text-center sm:p-10">
-                <p className="mb-6 truncate text-base font-medium">{file.name}</p>
-                <audio
-                  className="w-full"
-                  controls
-                  preload="metadata"
-                  src={src}
-                  onError={() =>
-                    setMediaError(
-                      'Audio playback failed. You can download the file and try another app.',
-                    )
-                  }
-                >
-                  Your browser cannot play this audio file.
-                </audio>
-              </div>
+            ) : isAudio ? (
+              <AudioPreview
+                src={src}
+                name={file.name}
+                sizeBytes={file.sizeBytes}
+                onError={() =>
+                  setMediaError(
+                    'Audio playback failed. You can download the file and try another app.',
+                  )
+                }
+              />
             ) : (
               <video
                 className="max-h-full max-w-full"
@@ -174,6 +178,191 @@ export function FileViewer({
         </PreviewShell>
       )}
     </section>
+  )
+}
+
+function formatAudioTime(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00'
+  const minutes = Math.floor(seconds / 60)
+  const remainder = Math.floor(seconds % 60)
+  return `${minutes}:${remainder.toString().padStart(2, '0')}`
+}
+
+function formatAudioSize(sizeBytes?: string | null) {
+  if (sizeBytes == null || sizeBytes.trim() === '') return 'MP3 audio'
+  const bytes = Number(sizeBytes)
+  if (!Number.isFinite(bytes) || bytes < 0) return 'MP3 audio'
+  if (bytes < 1_000_000) return `MP3 audio · ${(bytes / 1_000).toFixed(1)} KB`
+  return `MP3 audio · ${(bytes / 1_000_000).toFixed(1)} MB`
+}
+
+function AudioPreview({
+  src,
+  name,
+  sizeBytes,
+  onError,
+}: {
+  src: string
+  name: string
+  sizeBytes?: string | null
+  onError: () => void
+}) {
+  const audioRef = useRef<HTMLAudioElement>(null)
+  const [playing, setPlaying] = useState(false)
+  const [metadataLoaded, setMetadataLoaded] = useState(false)
+  const [duration, setDuration] = useState(0)
+  const [currentTime, setCurrentTime] = useState(0)
+  const [volume, setVolume] = useState(0.72)
+  const [lastAudibleVolume, setLastAudibleVolume] = useState(0.72)
+  const [muted, setMuted] = useState(false)
+
+  useEffect(() => {
+    const audio = audioRef.current
+    if (!audio) return
+    audio.volume = volume
+    audio.muted = muted
+  }, [volume, muted])
+
+  async function togglePlayback() {
+    const audio = audioRef.current
+    if (!audio) return
+    if (audio.paused) {
+      try {
+        if (audio.ended) audio.currentTime = 0
+        await audio.play()
+      } catch {
+        onError()
+      }
+    } else {
+      audio.pause()
+    }
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto px-4 py-8 sm:px-8 sm:py-12">
+      <article className="w-full max-w-[720px] rounded-2xl border border-neutral-800 bg-neutral-900 px-5 py-7 shadow-[0_24px_70px_rgba(0,0,0,0.24)] sm:px-10 sm:py-10">
+        <audio
+          ref={audioRef}
+          className="sr-only"
+          aria-hidden="true"
+          preload="metadata"
+          src={src}
+          onLoadedMetadata={(event) => {
+            const audio = event.currentTarget
+            setDuration(Number.isFinite(audio.duration) ? audio.duration : 0)
+            setCurrentTime(audio.currentTime)
+            setMetadataLoaded(true)
+          }}
+          onDurationChange={(event) => {
+            const nextDuration = event.currentTarget.duration
+            if (Number.isFinite(nextDuration)) setDuration(nextDuration)
+          }}
+          onTimeUpdate={(event) => setCurrentTime(event.currentTarget.currentTime)}
+          onPlay={() => setPlaying(true)}
+          onPause={() => setPlaying(false)}
+          onEnded={() => setPlaying(false)}
+          onError={onError}
+        >
+          Your browser cannot play this audio file.
+        </audio>
+
+        <div className="flex flex-col items-center text-center">
+          <div className="flex h-24 w-24 items-center justify-center rounded-2xl bg-blue-950 text-blue-300 shadow-[0_14px_32px_rgba(0,0,0,0.24)] sm:h-28 sm:w-28">
+            <svg className="h-12 w-12 sm:h-14 sm:w-14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M9 18V6.8L18 5v10.5M9 18c0 1.1-1.1 2-2.5 2S4 19.1 4 18s1.1-2 2.5-2S9 16.9 9 18Zm9-2.5c0 1.1-1.1 2-2.5 2s-2.5-.9-2.5-2 1.1-2 2.5-2 2.5.9 2.5 2Z" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </div>
+          <h2 className="mt-6 max-w-full truncate text-xl font-semibold tracking-[-0.01em] sm:text-2xl">
+            {name.replace(/\.[^/.]+$/, '')}
+          </h2>
+          <p className="mt-1.5 text-sm text-neutral-400">{formatAudioSize(sizeBytes)}</p>
+        </div>
+
+        <div className="mt-8 sm:mt-10">
+          <label className="sr-only" htmlFor="audio-seek">Audio seek position</label>
+          <input
+            id="audio-seek"
+            className="h-11 w-full cursor-pointer accent-blue-500 disabled:cursor-wait"
+            type="range"
+            min="0"
+            max={duration || 0}
+            step="0.1"
+            value={Math.min(currentTime, duration)}
+            disabled={!metadataLoaded || duration <= 0}
+            onChange={(event) => {
+              const nextTime = Number(event.currentTarget.value)
+              if (audioRef.current) audioRef.current.currentTime = nextTime
+              setCurrentTime(nextTime)
+            }}
+            aria-valuetext={`${formatAudioTime(currentTime)} of ${formatAudioTime(duration)}`}
+          />
+          <div className="mt-1 flex justify-between text-xs tabular-nums text-neutral-400 sm:text-sm">
+            <span>{formatAudioTime(currentTime)}</span>
+            <span>{formatAudioTime(duration)}</span>
+          </div>
+
+          <div className="relative mt-5 flex items-center justify-between sm:mt-7">
+            <div className="hidden w-24 sm:block sm:w-36" aria-hidden="true" />
+            <button
+              className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white transition-colors hover:bg-blue-500 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-300 max-[639px]:absolute max-[639px]:left-1/2 max-[639px]:-translate-x-1/2 sm:h-16 sm:w-16"
+              type="button"
+              onClick={() => void togglePlayback()}
+              aria-label={playing ? 'Pause audio' : 'Play audio'}
+              title={playing ? 'Pause' : 'Play'}
+              disabled={!metadataLoaded}
+            >
+              {playing ? (
+                <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M9 6v12M15 6v12" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+                </svg>
+              ) : (
+                <svg className="ml-0.5 h-7 w-7" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="m8.5 6.5 9 5.5-9 5.5v-11Z" fill="currentColor" stroke="currentColor" strokeLinejoin="round" />
+                </svg>
+              )}
+            </button>
+
+            <div className="flex w-24 items-center justify-end gap-1 sm:w-36 sm:gap-2">
+              <button
+                className="grid h-11 w-11 shrink-0 place-items-center rounded-md text-neutral-300 hover:bg-neutral-800 focus-visible:outline-2 focus-visible:outline-blue-400"
+                type="button"
+                onClick={() => {
+                  if (muted && volume === 0) setVolume(lastAudibleVolume)
+                  setMuted((current) => !current)
+                }}
+                aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+                title={muted ? 'Unmute' : 'Mute'}
+              >
+                <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M5 10v4h3l4 3V7L8 10H5Z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+                  {muted ? (
+                    <path d="m16 10 4 4m0-4-4 4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+                  ) : (
+                    <path d="M16 9.5a4 4 0 0 1 0 5M18.5 7a7.4 7.4 0 0 1 0 10" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+                  )}
+                </svg>
+              </button>
+              <label className="sr-only" htmlFor="audio-volume">Volume</label>
+              <input
+                id="audio-volume"
+                className="h-11 w-11 cursor-pointer accent-blue-500 sm:w-20"
+                type="range"
+                min="0"
+                max="100"
+                value={muted ? 0 : Math.round(volume * 100)}
+                onChange={(event) => {
+                  const nextVolume = Number(event.currentTarget.value) / 100
+                  setVolume(nextVolume)
+                  if (nextVolume > 0) setLastAudibleVolume(nextVolume)
+                  setMuted(nextVolume === 0)
+                }}
+                aria-valuetext={`${muted ? 0 : Math.round(volume * 100)} percent`}
+              />
+            </div>
+          </div>
+        </div>
+      </article>
+    </div>
   )
 }
 

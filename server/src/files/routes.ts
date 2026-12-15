@@ -8,11 +8,8 @@ import { requireAccount } from '../auth/middleware.js'
 import { objectStorageConfig } from '../config/env.js'
 import { objectStorageClient } from '../storage/client.js'
 import { HttpError } from '../shared/http-error.js'
+import { detectMimeType, inlineMimeTypes } from '../shared/mime-type.js'
 import { parseUuid } from '../shared/validation.js'
-
-const inlineTypes = new Set([
-  'image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'audio/mpeg', 'video/mp4', 'video/webm',
-])
 
 export const fileRouter = Router()
 
@@ -30,8 +27,52 @@ fileRouter.get('/files/:fileId/content', requireAccount, (async (req, res) => {
 
   const { content } = file
   const size = content.sizeBytes
+  const isDownload = req.query.download === '1'
+  if (req.query.download !== undefined && !isDownload)
+    throw new HttpError(400, 'INVALID_DOWNLOAD_MODE', 'Choose a valid file response mode.')
+
+  let verifiedMimeType = content.mimeType
+  if (
+    !isDownload &&
+    !inlineMimeTypes.has(verifiedMimeType) &&
+    file.name.toLowerCase().endsWith('.mp3') &&
+    size > 0n
+  ) {
+    let isVerifiedMp3: boolean
+    try {
+      const sample = await objectStorageClient.send(
+        new GetObjectCommand({
+          Bucket: objectStorageConfig.bucket,
+          Key: content.objectKey,
+          Range: 'bytes=0-4100',
+        }),
+      )
+      const sampleBytes = await sample.Body?.transformToByteArray()
+      isVerifiedMp3 = detectMimeType(sampleBytes ?? new Uint8Array()) === 'audio/mpeg'
+    } catch {
+      throw new HttpError(
+        503,
+        'FILE_STORAGE_UNAVAILABLE',
+        'This file is temporarily unavailable. Try again.',
+      )
+    }
+    if (isVerifiedMp3) {
+      verifiedMimeType = 'audio/mpeg'
+      await prisma.fileContent.updateMany({
+        where: {
+          itemId: fileId,
+          objectKey: content.objectKey,
+          mimeType: content.mimeType,
+        },
+        data: { mimeType: verifiedMimeType },
+      })
+    }
+  }
+
+  const isInline = inlineMimeTypes.has(verifiedMimeType)
+  const mimeType = isInline ? verifiedMimeType : 'application/octet-stream'
   const etag = `"${createHash('sha256')
-    .update(`${fileId}:${content.objectKey}:${size}:${content.mimeType}:${file.name}:${file.updatedAt.toISOString()}`)
+    .update(`${fileId}:${content.objectKey}:${size}:${verifiedMimeType}:${file.name}:${file.updatedAt.toISOString()}`)
     .digest('hex')}"`
   const cacheHeaders = {
     ETag: etag,
@@ -43,11 +84,7 @@ fileRouter.get('/files/:fileId/content', requireAccount, (async (req, res) => {
   res.set(cacheHeaders)
   if (matchesEtag(req.get('if-none-match'), etag)) return res.status(304).end()
 
-  const isDownload = req.query.download === '1'
-  if (req.query.download !== undefined && !isDownload)
-    throw new HttpError(400, 'INVALID_DOWNLOAD_MODE', 'Choose a valid file response mode.')
-  const mimeType = inlineTypes.has(content.mimeType) ? content.mimeType : 'application/octet-stream'
-  const disposition = isDownload || !inlineTypes.has(content.mimeType) ? 'attachment' : 'inline'
+  const disposition = isDownload || !isInline ? 'attachment' : 'inline'
   const fileName = contentDispositionName(file.name)
   res.set({
     'Content-Type': mimeType,

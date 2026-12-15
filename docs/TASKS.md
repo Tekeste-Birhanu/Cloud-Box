@@ -264,10 +264,11 @@ The plan spans five-six weeks, including planning and implementation. Milestone 
 ### Task 4.6 — Preview and play supported formats
 
 - [x] Preview JPG, PNG, WebP, and PDF files.
-- [x] Play MP3, MP4, and WebM files with the basic browser player.
+- [x] Play MP3 files with CloudBox playback controls; retain browser controls for MP4 and WebM.
 - [x] Preview only supported, safe file types.
 - [x] Show a useful fallback for files without an in-browser preview.
-- [x] Keep the player limited to standard play, pause, and seeking controls.
+- [x] Provide audio play/pause, seeking, elapsed/duration, and volume controls.
+- [x] Verify audio loading, seeking, volume, end-of-track behavior, and playback errors with a real MP3 on desktop and mobile.
 
 ### Task 4.7 — Keep cached files current
 

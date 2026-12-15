@@ -6,6 +6,7 @@ import {
   FolderIcon,
   DownloadIcon,
   EyeIcon,
+  MusicNoteIcon,
   MoveIcon,
   NewFolderIcon,
   PlusIcon,
@@ -122,10 +123,9 @@ export function FolderBrowser() {
   const navigate = useNavigate()
   const location = useLocation()
   const { folderId } = useParams()
-  const [itemsByLocation, setItemsByLocation] = useState<Map<string, DriveItem[]>>(() => new Map())
+  const [itemsByQuery, setItemsByQuery] = useState<Map<string, DriveItem[]>>(() => new Map())
   const [folders, setFolders] = useState<Folder[]>([])
   const [typeViewCounts, setTypeViewCounts] = useState<Record<string, number>>({})
-  const [loadedQueryKey, setLoadedQueryKey] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
   const [loadError, setLoadError] = useState<{ locationId: string | null; message: string } | null>(
     null,
@@ -165,6 +165,15 @@ export function FolderBrowser() {
   >('all')
   const [viewerIndex, setViewerIndex] = useState<number | null>(null)
   const activeTypeView = location.pathname === '/my-files' ? typeView : null
+  const queryKey = [
+    folderId ?? '',
+    location.pathname,
+    location.search,
+    activeTypeView ?? '',
+    documentTab,
+    sort,
+    sortDirection,
+  ].join('|')
 
   useEffect(() => {
     try {
@@ -228,9 +237,7 @@ export function FolderBrowser() {
       location.pathname === '/recent' ||
       location.pathname === '/favorites',
     )
-    const listingHasFiles = (itemsByLocation.get(folderId ?? '') ?? []).some(
-      (item) => item.kind === 'FILE',
-    )
+    const listingHasFiles = (itemsByQuery.get(queryKey) ?? []).some((item) => item.kind === 'FILE')
     const fields: readonly SortField[] =
       routeIsFileView || listingHasFiles
         ? ['name', 'date', 'size', 'type']
@@ -259,7 +266,7 @@ export function FolderBrowser() {
       document.removeEventListener('keydown', closeOnEscape)
       document.removeEventListener('visibilitychange', closeWhenHidden)
     }
-  }, [sortMenuOpen, sort, activeTypeView, location.pathname, itemsByLocation, folderId])
+  }, [sortMenuOpen, sort, activeTypeView, location.pathname, itemsByQuery, folderId, queryKey])
 
   useEffect(() => {
     let active = true
@@ -290,15 +297,6 @@ export function FolderBrowser() {
   useEffect(() => {
     let active = true
     const locationId = folderId ?? ''
-    const queryKey = [
-      folderId ?? '',
-      location.pathname,
-      location.search,
-      activeTypeView ?? '',
-      documentTab,
-      sort,
-      sortDirection,
-    ].join('|')
     const params = new URLSearchParams()
     if (folderId) params.set('parentId', folderId)
     const search = new URLSearchParams(location.search).get('q')
@@ -314,8 +312,7 @@ export function FolderBrowser() {
     void request<{ items: DriveItem[] }>(`/api/items?${params}`)
       .then(({ items: nextItems }) => {
         if (active) {
-          setItemsByLocation((current) => new Map(current).set(locationId, nextItems))
-          setLoadedQueryKey(queryKey)
+          setItemsByQuery((current) => new Map(current).set(queryKey, nextItems))
           setLoadError((current) => (current?.locationId === locationId ? null : current))
         }
       })
@@ -339,31 +336,22 @@ export function FolderBrowser() {
     sort,
     sortDirection,
     documentTab,
+    queryKey,
   ])
 
   function refresh() {
-    setItemsByLocation(new Map())
-    setLoadedQueryKey('')
+    setItemsByQuery(new Map())
     setLoadError(null)
     setReloadKey((value) => value + 1)
   }
 
   const locationId = folderId ?? ''
-  const currentItems = itemsByLocation.get(locationId) ?? []
+  const currentItems = itemsByQuery.get(queryKey) ?? []
   const error =
     loadError && (loadError.locationId === null || loadError.locationId === locationId)
       ? loadError.message
       : ''
-  const queryKey = [
-    folderId ?? '',
-    location.pathname,
-    location.search,
-    activeTypeView ?? '',
-    documentTab,
-    sort,
-    sortDirection,
-  ].join('|')
-  const loading = loadedQueryKey !== queryKey && !error
+  const loading = !itemsByQuery.has(queryKey) && !error
 
   const folderMap = useMemo(() => new Map(folders.map((folder) => [folder.id, folder])), [folders])
   const current = folderId ? folderMap.get(folderId) : undefined
@@ -513,7 +501,7 @@ export function FolderBrowser() {
     <div ref={sortControlRef} className="relative shrink-0">
       <button
         ref={sortMenuTriggerRef}
-        className="inline-flex h-10 min-w-[92px] max-[760px]:h-11 max-[760px]:min-w-[92px] max-[760px]:p-0 items-center justify-center gap-2 rounded-lg border-0 bg-transparent px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-neutral-200 dark:hover:bg-neutral-800"
+        className="inline-flex h-10 min-w-[92px] max-[760px]:h-11 max-[760px]:min-w-[56px] max-[760px]:gap-1 max-[760px]:px-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg border-0 bg-transparent px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-neutral-200 dark:hover:bg-neutral-800"
         type="button"
         aria-label={`Sort by ${sortFieldLabels[visibleSort]}, ${sortDirection === 'asc' ? 'ascending' : 'descending'}`}
         aria-haspopup="menu"
@@ -530,7 +518,7 @@ export function FolderBrowser() {
       {sortMenuOpen && (
         <div
           id="drive-sort-menu"
-          className="absolute top-full left-0 z-50 mt-2 grid w-52 max-[760px]:max-w-[calc(100vw-2rem)] gap-1 rounded-md border border-slate-200 bg-white p-1.5 shadow-lg dark:border-neutral-700 dark:bg-neutral-900 min-[761px]:right-0 min-[761px]:left-auto"
+          className="absolute top-full left-0 z-50 mt-2 grid w-52 max-[760px]:right-0 max-[760px]:left-auto max-[760px]:max-w-[calc(100vw-2rem)] gap-1 rounded-md border border-slate-200 bg-white p-1.5 shadow-lg dark:border-neutral-700 dark:bg-neutral-900 min-[761px]:right-0 min-[761px]:left-auto"
           role="menu"
           aria-label="Sort options"
           onKeyDown={(event) => {
@@ -828,21 +816,25 @@ export function FolderBrowser() {
                     aria-label={`Open ${item.name}`}
                   >
                     <span
-                      className="grid h-[38px] w-[38px] shrink-0 place-items-center rounded-[9px] bg-slate-100 text-slate-600 dark:bg-neutral-800 dark:text-neutral-300"
+                      className={`grid h-[38px] w-[38px] shrink-0 place-items-center rounded-[9px] ${item.mimeType === 'audio/mpeg' || item.name.toLowerCase().endsWith('.mp3') ? 'bg-blue-50 text-blue-600 dark:bg-blue-950 dark:text-blue-300' : 'bg-slate-100 text-slate-600 dark:bg-neutral-800 dark:text-neutral-300'}`}
                       aria-hidden="true"
                     >
-                      <svg
-                        className="h-[21px] w-[21px]"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.7"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <path d="M7 3h7l5 5v13H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" />
-                        <path d="M14 3v5h5M9 13h6m-6 4h7" />
-                      </svg>
+                      {item.mimeType === 'audio/mpeg' || item.name.toLowerCase().endsWith('.mp3') ? (
+                        <MusicNoteIcon className="h-[21px] w-[21px]" />
+                      ) : (
+                        <svg
+                          className="h-[21px] w-[21px]"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.7"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <path d="M7 3h7l5 5v13H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" />
+                          <path d="M14 3v5h5M9 13h6m-6 4h7" />
+                        </svg>
+                      )}
                     </span>
                     <span className="flex min-w-0 flex-col">
                       <span className="max-w-full overflow-hidden text-sm font-medium text-ellipsis whitespace-nowrap">

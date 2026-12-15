@@ -42,8 +42,8 @@ export function DrivePageHeader({
   sortControl?: ReactNode
 }) {
   return (
-    <div className="mb-3 mt-1 flex min-h-10 flex-wrap items-center justify-between gap-3">
-      <div className="flex min-w-0 items-center gap-2">
+    <div className="mb-3 mt-1 flex min-h-10 flex-wrap items-center justify-between gap-3 max-[760px]:flex-nowrap max-[760px]:gap-1.5">
+      <div className="flex min-w-0 items-center gap-2 max-[760px]:flex-1 max-[760px]:gap-0">
         {onBack ? (
           <button
             className="inline-grid h-10 w-10 max-[760px]:h-11 max-[760px]:w-11 shrink-0 place-items-center rounded-md border-0 bg-transparent text-slate-600 hover:bg-slate-100 hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-blue-200"
@@ -64,13 +64,13 @@ export function DrivePageHeader({
         ) : null}
         <h1
           id={titleId}
-          className={`${titleVisible ? 'm-0 text-[28px] font-semibold tracking-[-0.6px] max-[760px]:text-2xl' : 'sr-only'}`}
+          className={`${titleVisible ? 'm-0 min-w-0 truncate text-[28px] font-semibold tracking-[-0.6px] max-[760px]:text-xl' : 'sr-only'}`}
         >
           {title}
         </h1>
       </div>
       {(sortControl || showViewToggle) && (
-        <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
+        <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center justify-end gap-2 max-[760px]:flex-nowrap max-[760px]:gap-1">
           {sortControl}
           {showViewToggle && (
             <div

@@ -73,7 +73,7 @@ Describe the main user goals and important alternate paths. Use the same format 
   1. The user browses regular folders, opens a type view, Recent, or Favorites, or searches by name across active files and folders in the account. Search results show the containing folder so the user can identify each item location. Trash items are excluded from ordinary search.
   2. In Documents, the user selects All or a format tab to narrow the matching files. Photos, Videos, and Audio display their matching files directly.
   3. The user can favorite or manage a file from a type view. Rename, move, or delete actions affect the underlying file and its original folder; deletion moves it to Trash.
-  4. The user previews supported images or PDFs, plays supported audio or video, or downloads a file.
+  4. The user previews supported images or PDFs, opens audio or video in the shared preview, or downloads a file. The audio preview provides play/pause, seeking, elapsed and total time, and volume controls; video playback uses the browser controls.
 - **Success outcome:** The user finds and uses the stored file without creating a duplicate through type browsing.
 - **Failure and recovery:** Empty views and no-result searches explain that there are no matches. Unsupported formats remain visible in All and can still be downloaded. Missing or inaccessible files show an error and return the user to a safe file view.
 - **Related requirements:** F-04, F-11, F-12, F-13, F-15, F-17, F-18, F-28
