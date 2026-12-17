@@ -115,8 +115,12 @@ function limiter(
     skipSuccessfulRequests,
     standardHeaders: true,
     legacyHeaders: false,
-    handler: (_req: Request, res: Response) => {
-      res.setHeader('Retry-After', Math.ceil(windowMs / 1000))
+    handler: (req: Request, res: Response) => {
+      const resetTime = (req as Request & { rateLimit?: { resetTime?: Date } }).rateLimit?.resetTime
+      const retryAfterSeconds = resetTime
+        ? Math.max(1, Math.ceil((resetTime.getTime() - Date.now()) / 1000))
+        : Math.ceil(windowMs / 1000)
+      res.setHeader('Retry-After', retryAfterSeconds)
       res.status(429).json({
         error: { code: 'RATE_LIMITED', message: 'Too many attempts. Please try again later.' },
       })

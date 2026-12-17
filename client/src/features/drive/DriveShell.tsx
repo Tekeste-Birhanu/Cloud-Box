@@ -14,6 +14,7 @@ import {
 import { request } from '../../lib/api'
 import type { Account } from '../../types/cloudbox'
 import { DriveActionContext } from './DriveActionContext'
+import { MotionSurface } from '../../components/MotionSurface'
 
 export function DriveShell({
   account,
@@ -58,13 +59,13 @@ export function DriveShell({
       const usesMainScroll = window.matchMedia('(max-width: 760px)').matches
       const scrollTarget = usesMainScroll ? main : root
       const hasOverflow = scrollTarget.scrollHeight > scrollTarget.clientHeight + 1
-      root.classList.toggle('has-vertical-overflow', !usesMainScroll && hasOverflow)
-      main.classList.toggle('has-vertical-overflow', usesMainScroll && hasOverflow)
+      root.style.scrollbarGutter = !usesMainScroll && hasOverflow ? 'stable' : ''
+      main.style.scrollbarGutter = usesMainScroll && hasOverflow ? 'stable' : ''
 
       main
         .querySelectorAll<HTMLElement>('.folder-destination-list, .drive-folder-list')
         .forEach((list) => {
-          list.classList.toggle('has-vertical-overflow', list.scrollHeight > list.clientHeight + 1)
+          list.style.scrollbarGutter = list.scrollHeight > list.clientHeight + 1 ? 'stable' : ''
         })
     }
 
@@ -80,11 +81,13 @@ export function DriveShell({
       observer.disconnect()
       mutations.disconnect()
       window.removeEventListener('resize', updateGutters)
-      root.classList.remove('has-vertical-overflow')
-      main.classList.remove('has-vertical-overflow')
-      main.querySelectorAll('.folder-destination-list, .drive-folder-list').forEach((list) => {
-        list.classList.remove('has-vertical-overflow')
-      })
+      root.style.scrollbarGutter = ''
+      main.style.scrollbarGutter = ''
+      main
+        .querySelectorAll<HTMLElement>('.folder-destination-list, .drive-folder-list')
+        .forEach((list) => {
+          list.style.scrollbarGutter = ''
+        })
     }
   }, [])
   useEffect(() => {
@@ -173,7 +176,7 @@ export function DriveShell({
     >
       <aside
         ref={sidebarRef}
-        className={`fixed inset-y-0 left-0 z-[60] flex w-[248px] flex-col border-r border-slate-200 bg-slate-50 px-[18px] pt-7 pb-5 transition-transform duration-150 dark:border-neutral-800 dark:bg-neutral-900 max-[760px]:invisible max-[760px]:-translate-x-full ${navOpen ? 'max-[760px]:visible max-[760px]:translate-x-0' : ''}`}
+        className={`fixed inset-y-0 left-0 z-[60] flex w-[248px] flex-col border-r border-slate-200 bg-slate-50 px-[18px] pt-7 pb-5 transition-[transform,visibility] duration-[180ms] dark:border-neutral-800 dark:bg-neutral-900 max-[760px]:invisible max-[760px]:-translate-x-full ${navOpen ? 'max-[760px]:visible max-[760px]:translate-x-0' : ''}`}
         aria-label="Main navigation"
         role={navOpen ? 'dialog' : undefined}
         aria-modal={navOpen || undefined}
@@ -185,9 +188,14 @@ export function DriveShell({
           <img className="h-8 w-8 shrink-0" src="/cloudbox-icon.svg" alt="" />
           CloudBox
         </Link>
-        {(openNewMenu || isTrash) && (
+        <MotionSurface
+          open={Boolean(openNewMenu && !isTrash)}
+          collapse
+          className="motion-slow-enter max-[760px]:hidden"
+          panelClassName=""
+        >
           <button
-            className="my-3 flex min-h-11 items-center gap-3 rounded-lg border-0 bg-blue-600 pl-6 pr-3.5 text-sm font-medium text-white transition-colors hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 disabled:cursor-not-allowed disabled:opacity-50 max-[760px]:hidden"
+            className="flex min-h-11 w-full items-center gap-3 rounded-lg border-0 bg-blue-600 pl-6 pr-3.5 text-sm font-medium text-white transition-colors hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
             type="button"
             aria-label="New"
             aria-haspopup="menu"
@@ -197,27 +205,30 @@ export function DriveShell({
             <PlusIcon className="h-5 w-5 shrink-0" />
             New
           </button>
-        )}
+        </MotionSurface>
         <nav className="grid gap-[7px]" aria-label="Drive views">
           <Link
-            className={`flex min-h-11 items-center gap-3 rounded-lg px-3.5 text-sm font-medium no-underline ${location.pathname.startsWith('/my-files') ? 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-200' : 'text-slate-500 hover:bg-slate-100 dark:text-neutral-400 dark:hover:bg-neutral-800'}`}
+            className={`relative flex min-h-11 items-center gap-3 rounded-lg px-3.5 text-sm no-underline before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:content-[''] ${location.pathname.startsWith('/my-files') ? 'bg-slate-100 font-medium text-slate-900 before:bg-blue-600 dark:bg-neutral-800 dark:text-neutral-100 dark:before:bg-blue-300' : 'text-slate-500 hover:bg-slate-100 dark:text-neutral-400 dark:hover:bg-neutral-800'}`}
             to="/my-files"
+            aria-current={location.pathname.startsWith('/my-files') ? 'page' : undefined}
             onClick={() => setNavOpen(false)}
           >
             <FolderIcon className="h-5 w-5 shrink-0" />
             My Files
           </Link>
           <Link
-            className={`flex min-h-11 items-center gap-3 rounded-lg px-3.5 text-left text-sm no-underline ${location.pathname === '/recent' ? 'bg-blue-100 font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-200' : 'text-slate-500 hover:bg-slate-100 dark:text-neutral-400 dark:hover:bg-neutral-800'}`}
+            className={`relative flex min-h-11 items-center gap-3 rounded-lg px-3.5 text-left text-sm no-underline before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:content-[''] ${location.pathname === '/recent' ? 'bg-slate-100 font-medium text-slate-900 before:bg-blue-600 dark:bg-neutral-800 dark:text-neutral-100 dark:before:bg-blue-300' : 'text-slate-500 hover:bg-slate-100 dark:text-neutral-400 dark:hover:bg-neutral-800'}`}
             to="/recent"
+            aria-current={location.pathname === '/recent' ? 'page' : undefined}
             onClick={() => setNavOpen(false)}
           >
             <ClockIcon className="h-5 w-5 shrink-0" />
             Recent
           </Link>
           <Link
-            className={`flex min-h-11 items-center gap-3 rounded-lg px-3.5 text-left text-sm no-underline ${location.pathname === '/favorites' ? 'bg-blue-100 font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-200' : 'text-slate-500 hover:bg-slate-100 dark:text-neutral-400 dark:hover:bg-neutral-800'}`}
+            className={`relative flex min-h-11 items-center gap-3 rounded-lg px-3.5 text-left text-sm no-underline before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:content-[''] ${location.pathname === '/favorites' ? 'bg-slate-100 font-medium text-slate-900 before:bg-blue-600 dark:bg-neutral-800 dark:text-neutral-100 dark:before:bg-blue-300' : 'text-slate-500 hover:bg-slate-100 dark:text-neutral-400 dark:hover:bg-neutral-800'}`}
             to="/favorites"
+            aria-current={location.pathname === '/favorites' ? 'page' : undefined}
             onClick={() => setNavOpen(false)}
           >
             <StarIcon className="h-5 w-5 shrink-0" />
@@ -225,8 +236,9 @@ export function DriveShell({
           </Link>
           <span className="mx-[3px] my-2 h-px bg-slate-200 dark:bg-neutral-800" />
           <Link
-            className={`flex min-h-11 items-center gap-3 rounded-lg px-3.5 text-sm no-underline ${location.pathname === '/trash' ? 'bg-blue-100 font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-200' : 'text-slate-500 hover:bg-slate-100 dark:text-neutral-400 dark:hover:bg-neutral-800'}`}
+            className={`relative flex min-h-11 items-center gap-3 rounded-lg px-3.5 text-sm no-underline before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:content-[''] ${location.pathname === '/trash' ? 'bg-slate-100 font-medium text-slate-900 before:bg-blue-600 dark:bg-neutral-800 dark:text-neutral-100 dark:before:bg-blue-300' : 'text-slate-500 hover:bg-slate-100 dark:text-neutral-400 dark:hover:bg-neutral-800'}`}
             to="/trash"
+            aria-current={location.pathname === '/trash' ? 'page' : undefined}
             onClick={() => setNavOpen(false)}
           >
             <TrashIcon className="h-5 w-5 shrink-0" />
@@ -235,13 +247,18 @@ export function DriveShell({
         </nav>
         <StorageUsage />
       </aside>
-      {navOpen && (
+      <MotionSurface
+        open={navOpen}
+        className="fixed inset-0 z-50 hidden max-[760px]:block"
+        panelClassName="motion-no-transform h-full w-full"
+      >
         <button
-          className="fixed inset-0 z-50 hidden border-0 bg-slate-900/40 max-[760px]:block"
+          className="h-full w-full border-0 bg-slate-900/40"
           aria-label="Close navigation"
+          tabIndex={-1}
           onClick={() => setNavOpen(false)}
         />
-      )}
+      </MotionSurface>
       <section className="ml-[248px] flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden max-[760px]:ml-0">
         <header className="z-20 flex h-[72px] shrink-0 items-center border-b border-slate-200 bg-white/[0.94] p-0 backdrop-blur-xl dark:border-neutral-800 dark:bg-neutral-950/[0.94] max-[760px]:h-16">
           <div className="mx-auto flex h-full w-full max-w-[1200px] items-center gap-5 px-11 max-[760px]:gap-[13px] max-[760px]:px-[17px]">
@@ -253,14 +270,27 @@ export function DriveShell({
             >
               <MenuIcon className="h-[21px] w-[21px]" />
             </button>
-            <form key={location.search} className="relative mr-auto flex w-full min-w-0 max-w-[560px] flex-1 items-center text-slate-500 dark:text-neutral-400" onSubmit={(event) => { event.preventDefault(); const q = new FormData(event.currentTarget).get('q')?.toString().trim() ?? ''; navigate(q ? `/search?q=${encodeURIComponent(q)}` : '/my-files') }}>
+            <form
+              key={location.search}
+              className="relative mr-auto flex w-full min-w-0 max-w-[560px] flex-1 items-center text-slate-500 dark:text-neutral-400"
+              onSubmit={(event) => {
+                event.preventDefault()
+                const q = new FormData(event.currentTarget).get('q')?.toString().trim() ?? ''
+                navigate(q ? `/search?q=${encodeURIComponent(q)}` : '/my-files')
+              }}
+            >
               <SearchIcon className="pointer-events-none absolute left-[13px] h-[18px] w-[18px]" />
               <input
                 type="search"
                 className="h-11 w-full rounded-[9px] border border-transparent bg-slate-100 px-[14px] pl-[42px] text-sm text-slate-700 placeholder:text-slate-600 disabled:cursor-not-allowed dark:bg-neutral-900 dark:text-neutral-200 dark:placeholder:text-neutral-400"
                 aria-label="Search in CloudBox"
                 placeholder="Search in CloudBox"
-                onKeyDown={(event) => { if (event.key === 'Escape') { event.currentTarget.value = ''; navigate('/my-files') } }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    event.currentTarget.value = ''
+                    navigate('/my-files')
+                  }
+                }}
                 name="q"
                 defaultValue={searchText}
               />
@@ -274,8 +304,12 @@ export function DriveShell({
               >
                 {account.email.slice(0, 1).toUpperCase()}
               </button>
-              {accountMenu && (
-                <div className="absolute top-12 right-0 z-[35] flex w-[230px] flex-col gap-[3px] rounded-xl border border-slate-200 bg-white p-2 shadow-[0_10px_28px_rgba(15,23,42,0.12)] dark:border-neutral-700 dark:bg-neutral-900">
+              <MotionSurface
+                open={accountMenu}
+                className="absolute top-12 right-0 z-[35] w-[230px]"
+                panelClassName=""
+              >
+                <div className="flex flex-col gap-[3px] rounded-xl border border-slate-200 bg-white p-2 shadow-[0_10px_28px_rgba(15,23,42,0.12)] dark:border-neutral-700 dark:bg-neutral-900">
                   <span className="overflow-hidden px-2.5 py-[9px] text-xs text-slate-500 text-ellipsis dark:text-neutral-400">
                     {account.email}
                   </span>
@@ -323,7 +357,7 @@ export function DriveShell({
                     />
                   )}
                 </div>
-              )}
+              </MotionSurface>
             </div>
           </div>
         </header>
@@ -341,7 +375,7 @@ export function DriveShell({
         aria-label="Mobile navigation"
       >
         <Link
-          className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-lg text-xs no-underline ${location.pathname.startsWith('/my-files') ? 'bg-blue-100 font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-200' : 'text-slate-500 dark:text-neutral-400'}`}
+          className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-lg text-xs no-underline before:absolute before:top-0 before:inset-x-8 before:h-0.5 before:rounded-full before:content-[''] ${location.pathname.startsWith('/my-files') ? 'bg-slate-100 font-medium text-slate-900 before:bg-blue-600 dark:bg-neutral-800 dark:text-neutral-100 dark:before:bg-blue-300' : 'text-slate-500 dark:text-neutral-400'}`}
           to="/my-files"
           aria-current={location.pathname.startsWith('/my-files') ? 'page' : undefined}
         >
@@ -349,7 +383,7 @@ export function DriveShell({
           <span>My Files</span>
         </Link>
         <Link
-          className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-lg border-0 text-xs ${location.pathname === '/favorites' ? 'bg-blue-100 font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-200' : 'text-slate-500 dark:text-neutral-400'}`}
+          className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-lg border-0 text-xs before:absolute before:top-0 before:inset-x-8 before:h-0.5 before:rounded-full before:content-[''] ${location.pathname === '/favorites' ? 'bg-slate-100 font-medium text-slate-900 before:bg-blue-600 dark:bg-neutral-800 dark:text-neutral-100 dark:before:bg-blue-300' : 'text-slate-500 dark:text-neutral-400'}`}
           to="/favorites"
           aria-current={location.pathname === '/favorites' ? 'page' : undefined}
         >

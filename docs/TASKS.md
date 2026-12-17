@@ -225,7 +225,7 @@ The plan spans five-six weeks, including planning and implementation. Milestone 
 - [x] Stop counting permanently deleted files toward storage usage.
 - [x] Implement automatic deletion of 30-day-old Trash items through the maintenance worker.
 
-## M4 — Users can browse, preview, and access files (Complete; Week 4)
+## M4 — Users can browse, preview, and access files (Verification open; Week 4)
 
 ### Task 4.1 — Build file listings, search, and sorting
 
@@ -265,7 +265,7 @@ The plan spans five-six weeks, including planning and implementation. Milestone 
 
 - [x] Preview JPG, PNG, WebP, and PDF files.
 - [x] Play MP3 files with CloudBox playback controls; retain browser controls for MP4 and WebM.
-- [x] Preview only supported, safe file types.
+- [ ] Verify preview delivery is limited to supported, safely detected file types.
 - [x] Show a useful fallback for files without an in-browser preview.
 - [x] Provide audio play/pause, seeking, elapsed/duration, and volume controls.
 - [x] Verify audio loading, seeking, volume, end-of-track behavior, and playback errors with a real MP3 on desktop and mobile.

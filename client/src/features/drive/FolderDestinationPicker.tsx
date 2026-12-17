@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { ArrowLeftIcon, FolderIcon } from '../../components/icons'
+import { driveScrollbarClasses } from '../../lib/ui'
 import type { Folder } from '../../types/cloudbox'
 
 export function FolderDestinationPicker({
@@ -37,7 +38,7 @@ export function FolderDestinationPicker({
         </div>
       )}
       <div
-        className="folder-destination-list flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
+        className={`${driveScrollbarClasses} folder-destination-list flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain`}
         role="list"
         aria-label={`Folders inside ${currentDestination?.name ?? 'My Files'}`}
       >

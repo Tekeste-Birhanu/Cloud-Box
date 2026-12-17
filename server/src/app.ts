@@ -92,11 +92,6 @@ app.use(
       ...(typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
         ? { code: error.code }
         : {}),
-      ...(typeof error === 'object' && error !== null && 'meta' in error &&
-        typeof error.meta === 'object' && error.meta !== null && 'message' in error.meta &&
-        typeof error.meta.message === 'string'
-        ? { databaseError: error.meta.message }
-        : {}),
     }
     console.error(
       'Unhandled API error',

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { PasswordInput } from '../../components/PasswordInput'
 import { AutoDismissStatus } from '../../components/AutoDismissStatus'
+import { RateLimitStatus } from '../../components/RateLimitStatus'
 import { LockIcon, MailIcon } from '../../components/icons'
-import { request } from '../../lib/api'
+import { rateLimitWaitFor, request } from '../../lib/api'
 import { AuthFrame } from './AuthPage'
 import { authError, authSuccess } from '../../lib/ui'
 
@@ -14,12 +15,16 @@ const inputClassName =
   'min-h-12 w-full rounded-lg border border-slate-500 bg-[#f8fafc] px-3 text-base shadow-sm outline-none transition placeholder:text-slate-600 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 min-[900px]:text-sm dark:border-neutral-500 dark:bg-neutral-950 dark:placeholder:text-neutral-400 dark:focus:ring-blue-950'
 
 export function ResetRequestPage({ dark, toggle }: AuthPageProps) {
-  const [search] = useSearchParams()
-  const [email, setEmail] = useState(search.get('email') ?? '')
+  const location = useLocation()
+  const locationState = location.state as { email?: unknown } | null
+  const [email, setEmail] = useState(
+    typeof locationState?.email === 'string' ? locationState.email : '',
+  )
   const [code, setCode] = useState('')
   const [sent, setSent] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const [rateLimitWait, setRateLimitWait] = useState<{ retryAt: number | null } | null>(null)
   const [busy, setBusy] = useState(false)
   const actionInFlight = useRef(false)
   const navigate = useNavigate()
@@ -28,6 +33,7 @@ export function ResetRequestPage({ dark, toggle }: AuthPageProps) {
     if (actionInFlight.current) return
     actionInFlight.current = true
     setError('')
+    setRateLimitWait(null)
     setMessage('')
     setBusy(true)
     try {
@@ -39,6 +45,11 @@ export function ResetRequestPage({ dark, toggle }: AuthPageProps) {
       setCode('')
       setMessage(result.message)
     } catch (requestError) {
+      const retryWait = rateLimitWaitFor(requestError)
+      if (retryWait) {
+        setRateLimitWait(retryWait)
+        return
+      }
       setError(requestError instanceof Error ? requestError.message : 'Please try again.')
     } finally {
       actionInFlight.current = false
@@ -56,6 +67,7 @@ export function ResetRequestPage({ dark, toggle }: AuthPageProps) {
     if (actionInFlight.current) return
     actionInFlight.current = true
     setError('')
+    setRateLimitWait(null)
     setBusy(true)
     try {
       await request('/api/auth/password-reset/verify', {
@@ -64,6 +76,11 @@ export function ResetRequestPage({ dark, toggle }: AuthPageProps) {
       })
       navigate('/reset-password', { replace: true })
     } catch (requestError) {
+      const retryWait = rateLimitWaitFor(requestError)
+      if (retryWait) {
+        setRateLimitWait(retryWait)
+        return
+      }
       setError(requestError instanceof Error ? requestError.message : 'Please try again.')
     } finally {
       actionInFlight.current = false
@@ -149,6 +166,12 @@ export function ResetRequestPage({ dark, toggle }: AuthPageProps) {
           </div>
         )}
 
+        {rateLimitWait && (
+          <RateLimitStatus
+            retryAt={rateLimitWait.retryAt}
+            className={`mt-4 ${authError} leading-5`}
+          />
+        )}
         {error && (
           <AutoDismissStatus
             message={error}

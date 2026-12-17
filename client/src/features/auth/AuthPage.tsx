@@ -1,11 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { request } from '../../lib/api'
+import { rateLimitWaitFor, request } from '../../lib/api'
 import type { AuthMode } from '../../types/cloudbox'
 import { PasswordInput } from '../../components/PasswordInput'
 import { AutoDismissStatus } from '../../components/AutoDismissStatus'
-import { FolderIcon, LockIcon, MailIcon, MoonIcon, SunIcon } from '../../components/icons'
+import { RateLimitStatus } from '../../components/RateLimitStatus'
+import {
+  ClockIcon,
+  FolderIcon,
+  LockIcon,
+  MailIcon,
+  MoonIcon,
+  SearchIcon,
+  StarIcon,
+  SunIcon,
+  TrashIcon,
+} from '../../components/icons'
 import { authError } from '../../lib/ui'
 
 export function AuthPage({
@@ -34,6 +45,7 @@ export function AuthPage({
         : '',
   )
   const [busy, setBusy] = useState(false)
+  const [rateLimitWait, setRateLimitWait] = useState<{ retryAt: number | null } | null>(null)
   const isRegister = mode === 'register'
 
   useEffect(() => {
@@ -58,6 +70,7 @@ export function AuthPage({
     event.preventDefault()
     if (submitInFlight.current) return
     setError('')
+    setRateLimitWait(null)
     if (isRegister && password !== confirmPassword) {
       setError('Passwords do not match.')
       return
@@ -75,6 +88,11 @@ export function AuthPage({
       })
       navigate('/my-files', { replace: true })
     } catch (requestError) {
+      const retryWait = rateLimitWaitFor(requestError)
+      if (retryWait) {
+        setRateLimitWait(retryWait)
+        return
+      }
       setError(
         requestError instanceof Error
           ? requestError.message
@@ -89,7 +107,7 @@ export function AuthPage({
   }
 
   return (
-    <AuthFrame dark={dark} toggle={toggle}>
+    <AuthFrame dark={dark} toggle={toggle} contentPlacement="start">
       <form className="mx-auto w-full max-w-[400px] py-4 min-[900px]:py-10" onSubmit={submit}>
         <h1 className="mb-4 text-2xl font-semibold leading-tight tracking-[-0.025em] text-slate-900 dark:text-white min-[900px]:mb-6 min-[900px]:text-[30px]">
           {isRegister ? 'Create your account' : 'Sign in to CloudBox'}
@@ -101,10 +119,10 @@ export function AuthPage({
               Email address
             </label>
             <div className="relative">
-              <MailIcon className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-600 dark:text-neutral-400" />
+              <MailIcon className="pointer-events-none absolute left-3 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-slate-600 dark:text-neutral-400" />
               <input
                 id="email"
-                className="min-h-12 w-full rounded-lg border border-slate-500 bg-[#f8fafc] py-3 pl-11 pr-3 text-base shadow-sm outline-none transition placeholder:text-slate-600 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 min-[900px]:text-sm dark:border-neutral-600 dark:bg-neutral-900 dark:placeholder:text-neutral-300 dark:focus:border-blue-400 dark:focus:ring-blue-400"
+                className="min-h-10 w-full rounded-lg border border-slate-300 bg-[#f8fafc] py-2 pl-11 pr-3 text-base outline-none transition placeholder:text-slate-600 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 max-[899px]:min-h-11 min-[900px]:text-sm dark:border-neutral-700 dark:bg-neutral-900 dark:placeholder:text-neutral-300 dark:focus:border-blue-400 dark:focus:ring-blue-400"
                 type="email"
                 name="email"
                 autoComplete="email"
@@ -123,8 +141,8 @@ export function AuthPage({
             </label>
             <PasswordInput
               id="password"
-              className="min-h-12 w-full rounded-lg border border-slate-500 bg-[#f8fafc] px-3 text-base shadow-sm outline-none transition placeholder:text-slate-600 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 min-[900px]:text-sm dark:border-neutral-600 dark:bg-neutral-900 dark:placeholder:text-neutral-300 dark:focus:border-blue-400 dark:focus:ring-blue-400"
-              leadingIcon={<LockIcon className="h-5 w-5" />}
+              className="min-h-10 w-full rounded-lg border border-slate-300 bg-[#f8fafc] px-3 text-base outline-none transition placeholder:text-slate-600 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 max-[899px]:min-h-11 min-[900px]:text-sm dark:border-neutral-700 dark:bg-neutral-900 dark:placeholder:text-neutral-300 dark:focus:border-blue-400 dark:focus:ring-blue-400"
+              leadingIcon={<LockIcon className="h-[18px] w-[18px]" />}
               name="password"
               autoComplete={isRegister ? 'new-password' : 'current-password'}
               required
@@ -137,7 +155,8 @@ export function AuthPage({
               <div className="flex justify-end">
                 <Link
                   className="inline-flex min-h-11 items-center text-sm text-blue-600 hover:text-blue-700 dark:text-blue-400"
-                  to={`/forgot-password${email ? `?email=${encodeURIComponent(email)}` : ''}`}
+                  to="/forgot-password"
+                  state={{ email }}
                 >
                   Forgot password?
                 </Link>
@@ -151,8 +170,8 @@ export function AuthPage({
               </label>
               <PasswordInput
                 id="confirm-password"
-                className="min-h-12 w-full rounded-lg border border-slate-500 bg-[#f8fafc] px-3 text-base shadow-sm outline-none transition placeholder:text-slate-600 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 min-[900px]:text-sm dark:border-neutral-600 dark:bg-neutral-900 dark:placeholder:text-neutral-300 dark:focus:border-blue-400 dark:focus:ring-blue-400"
-                leadingIcon={<LockIcon className="h-5 w-5" />}
+                className="min-h-10 w-full rounded-lg border border-slate-300 bg-[#f8fafc] px-3 text-base outline-none transition placeholder:text-slate-600 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 max-[899px]:min-h-11 min-[900px]:text-sm dark:border-neutral-700 dark:bg-neutral-900 dark:placeholder:text-neutral-300 dark:focus:border-blue-400 dark:focus:ring-blue-400"
+                leadingIcon={<LockIcon className="h-[18px] w-[18px]" />}
                 name="confirmPassword"
                 autoComplete="new-password"
                 required
@@ -172,8 +191,11 @@ export function AuthPage({
             onDismiss={() => setError('')}
           />
         )}
+        {rateLimitWait && (
+          <RateLimitStatus retryAt={rateLimitWait.retryAt} className={`mt-3 ${authError}`} />
+        )}
         <button
-          className="mt-4 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-3 text-sm font-medium text-white transition-colors hover:bg-blue-800 active:bg-blue-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-wait disabled:opacity-70 min-[900px]:mt-5"
+          className="mt-4 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-blue-700 px-3 text-sm font-medium text-white transition-colors hover:bg-blue-800 active:bg-blue-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-wait disabled:opacity-70 max-[899px]:min-h-11 min-[900px]:mt-5"
           type="submit"
           disabled={busy}
         >
@@ -191,7 +213,7 @@ export function AuthPage({
           <span className="h-px flex-1 bg-slate-200 dark:bg-neutral-600" />
         </div>
         <a
-          className="inline-flex min-h-12 w-full items-center justify-center gap-3 rounded-lg border border-slate-300 bg-[#f8fafc] px-3 text-sm font-medium shadow-sm transition-colors hover:bg-[#e9eef5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700 dark:bg-neutral-900 dark:hover:bg-neutral-800"
+          className="inline-flex min-h-10 w-full items-center justify-center gap-3 rounded-lg border border-slate-300 bg-[#f8fafc] px-3 text-sm font-medium transition-colors hover:bg-[#e9eef5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 max-[899px]:min-h-11 dark:border-neutral-700 dark:bg-neutral-900 dark:hover:bg-neutral-800"
           href="/api/auth/google"
           aria-disabled={busy || googleBusy}
           onClick={(event) => {
@@ -232,35 +254,34 @@ export function AuthPage({
 export function AuthFrame({
   dark,
   toggle,
+  contentPlacement = 'center',
   children,
 }: {
   dark: boolean
   toggle: () => void
+  contentPlacement?: 'center' | 'start'
   children: ReactNode
 }) {
   return (
     <div
-      className={`relative grid min-h-dvh bg-[#edf1f5] text-slate-800 min-[900px]:grid-cols-2 max-[899px]:h-dvh max-[899px]:min-h-0 max-[899px]:overflow-hidden dark:bg-neutral-950 dark:text-neutral-100 ${dark ? 'dark' : ''}`}
+      className={`relative grid min-h-dvh bg-[#edf1f5] text-slate-800 min-[900px]:grid-cols-2 max-[899px]:h-dvh max-[899px]:min-h-0 max-[899px]:overflow-hidden dark:bg-[#15171a] dark:text-neutral-100 ${dark ? 'dark' : ''}`}
     >
-      <section className="relative hidden overflow-hidden bg-[#2854e8] px-12 py-10 text-white min-[900px]:flex min-[900px]:flex-col xl:px-20 xl:py-14">
+      <section className="relative hidden overflow-hidden border-r border-slate-200 bg-slate-100 px-12 py-10 text-slate-800 dark:border-[#34383e] dark:bg-[#202328] dark:text-neutral-100 min-[900px]:flex min-[900px]:flex-col xl:px-20 xl:py-14">
         <div className="flex items-center gap-2.5 text-xl font-semibold leading-7 tracking-tight">
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#dbeafe]">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white dark:bg-[#30343a]">
             <img className="h-7 w-7" src="/cloudbox-icon.svg" alt="" />
           </span>
           CloudBox
         </div>
-        <div className="my-auto w-full max-w-2xl py-10">
+        <div className="mt-20 w-full max-w-2xl">
           <h2 className="max-w-xl text-[46px] font-semibold leading-[1.04] tracking-[-0.045em] xl:text-[58px]">
-            Drop it here.
-            <br />
-            Find it anywhere.
+            Your files, together in CloudBox.
           </h2>
-          <p className="mt-5 max-w-md text-[15px] leading-6 text-blue-100">
-            Files, photos, and half-finished ideas—organized and ready when you are.
+          <p className="mt-5 max-w-md text-[15px] leading-6 text-slate-600 dark:text-neutral-300">
+            Store, organize, and find your files in one place.
           </p>
           <OnboardingIllustration />
         </div>
-        <div className="text-right text-xs text-blue-100">1 GB included</div>
       </section>
       <main className="flex min-h-dvh flex-col px-5 py-4 [padding-top:max(1rem,env(safe-area-inset-top))] [padding-bottom:max(1rem,env(safe-area-inset-bottom))] sm:px-12 sm:py-7 lg:px-14 xl:px-20 max-[899px]:h-full max-[899px]:min-h-0 max-[899px]:overflow-y-auto max-[899px]:overscroll-y-contain [-webkit-overflow-scrolling:touch]">
         <div className="flex items-center">
@@ -272,7 +293,9 @@ export function AuthFrame({
             CloudBox
           </a>
         </div>
-        <div className="flex flex-1 items-center justify-center pt-2 min-[900px]:pt-0">
+        <div
+          className={`flex flex-1 justify-center pt-2 ${contentPlacement === 'start' ? 'items-start min-[900px]:pt-20' : 'items-center min-[900px]:pt-0'}`}
+        >
           <div className="w-full">{children}</div>
         </div>
       </main>
@@ -291,57 +314,106 @@ export function AuthFrame({
 
 function OnboardingIllustration() {
   return (
-    <div className="relative mt-12 h-[260px] max-w-[570px]">
-      <div className="absolute bottom-0 left-[8%] top-8 w-[76%] rotate-[-4deg] rounded-2xl border border-black/10 bg-[#ffdf63] p-5 text-slate-950 shadow-[0_18px_40px_rgba(16,32,80,0.22)]">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold">PROJECT NOTES</span>
-          <span className="text-[10px] opacity-50">JUN 18</span>
-        </div>
-        <div className="mt-8 h-2 w-3/4 rounded-full bg-black/15" />
-        <div className="mt-3 h-2 w-1/2 rounded-full bg-black/10" />
-        <div className="absolute bottom-5 left-5 flex items-center gap-2 text-[11px] font-medium">
-          <CheckIcon />
-          Updated today
-        </div>
-      </div>
-      <div className="absolute bottom-4 right-0 w-[48%] rotate-[5deg] rounded-2xl border border-black/10 bg-white p-4 text-slate-900 shadow-[0_18px_40px_rgba(16,32,80,0.22)]">
-        <div className="flex aspect-[4/2.7] items-end overflow-hidden rounded-xl bg-[#d8ecdf] p-3">
-          <div className="h-16 w-16 translate-y-7 rotate-45 rounded-lg bg-[#6a9f7b]" />
-          <div className="-ml-2 h-24 w-24 translate-y-10 rotate-45 rounded-lg bg-[#427255]" />
-        </div>
-        <div className="mt-4 flex items-center gap-3">
-          <span className="text-blue-600">
-            <ImageIcon />
-          </span>
-          <div>
-            <p className="text-xs font-semibold">Landscape.jpg</p>
-            <p className="mt-0.5 text-[10px] text-slate-400">4.8 MB</p>
+    <div
+      className="mt-8 w-full max-w-[570px] overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-800 shadow-[0_12px_28px_rgba(15,23,42,0.16)] dark:border-[#3a3f46] dark:bg-[#292d33] dark:text-neutral-100"
+      aria-hidden="true"
+    >
+      <div className="flex h-[216px] min-w-0">
+        <aside className="flex w-[128px] shrink-0 flex-col border-r border-slate-200 bg-slate-50 px-2.5 py-3 text-xs text-slate-600 dark:border-[#3a3f46] dark:bg-[#292d33] dark:text-neutral-400 sm:w-[144px] sm:px-3">
+          <div className="mb-4 flex items-center gap-2 px-1 text-xs font-semibold text-slate-800 dark:text-neutral-100">
+            <img className="h-5 w-5 shrink-0" src="/cloudbox-icon.svg" alt="" />
+            CloudBox
           </div>
-        </div>
-      </div>
-      <div className="absolute left-0 top-0 flex items-center gap-3 rounded-xl border border-black/10 bg-white px-4 py-3 text-slate-900 shadow-[0_12px_30px_rgba(16,32,80,0.18)]">
-        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
-          <FolderIcon />
-        </span>
-        <div>
-          <p className="text-xs font-semibold">Work</p>
-          <p className="text-[10px] text-slate-400">6 items</p>
+          <div className="grid gap-1">
+            <PreviewNavigationItem icon={<FolderIcon />} label="My Files" active />
+            <PreviewNavigationItem icon={<ClockIcon />} label="Recent" />
+            <PreviewNavigationItem icon={<StarIcon />} label="Favorites" />
+            <PreviewNavigationItem icon={<TrashIcon />} label="Trash" />
+          </div>
+          <div className="mt-auto border-t border-slate-200 px-1 pt-2 text-[10px] text-slate-500 dark:border-[#3a3f46] dark:text-neutral-400">
+            <div className="flex items-center justify-between gap-2">
+              <span>Storage limit</span>
+              <span>1 GB</span>
+            </div>
+          </div>
+        </aside>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex h-10 shrink-0 items-center border-b border-slate-200 bg-white px-3 dark:border-[#34383e] dark:bg-[#202328]">
+            <div className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md bg-slate-100 px-2 text-xs text-slate-500 dark:bg-[#292d33] dark:text-neutral-400">
+              <SearchIcon className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Search in CloudBox</span>
+            </div>
+          </div>
+          <div className="min-w-0 flex-1 bg-white px-3 py-3 sm:px-4 dark:bg-[#202328]">
+            <h3 className="mb-2 truncate text-sm font-medium text-slate-800 dark:text-neutral-100">My Files</h3>
+            <div className="grid">
+              <PreviewFileRow icon={<FolderIcon />} name="My Folder" detail="Folder" />
+              <PreviewFileRow icon={<PreviewDocumentIcon />} name="Annual report.pdf" detail="PDF" />
+              <PreviewFileRow icon={<PreviewImageIcon />} name="Landscape.jpg" detail="Image" />
+            </div>
+          </div>
         </div>
       </div>
     </div>
   )
 }
 
-function CheckIcon() {
+function PreviewNavigationItem({
+  icon,
+  label,
+  active = false,
+}: {
+  icon: ReactNode
+  label: string
+  active?: boolean
+}) {
   return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      className="h-4 w-4"
+    <div
+      className={`flex h-7 items-center gap-2 rounded-md px-2 ${active ? 'bg-blue-100 font-medium text-blue-800 dark:bg-blue-950 dark:text-blue-200' : 'text-slate-600 dark:text-neutral-400'}`}
     >
-      <path d="m5 12 4 4L19 6" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <span className="grid h-4 w-4 shrink-0 place-items-center [&>svg]:h-3.5 [&>svg]:w-3.5">
+        {icon}
+      </span>
+      <span className="truncate">{label}</span>
+    </div>
+  )
+}
+
+function PreviewFileRow({
+  icon,
+  name,
+  detail,
+}: {
+  icon: ReactNode
+  name: string
+  detail: string
+}) {
+  return (
+    <div className="flex min-w-0 items-center gap-2 border-b border-slate-100 py-2 last:border-0 dark:border-neutral-800 sm:gap-2.5">
+      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-slate-100 text-slate-600 dark:bg-[#292d33] dark:text-neutral-300 [&>svg]:h-4 [&>svg]:w-4">
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1 truncate text-xs text-slate-700 dark:text-neutral-200">{name}</span>
+      <span className="hidden shrink-0 text-[11px] text-slate-500 dark:text-neutral-400 sm:block">{detail}</span>
+    </div>
+  )
+}
+
+function PreviewDocumentIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M6 3h8l5 5v13H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" />
+      <path d="M14 3v5h5M8 13h8m-8 4h8" />
+    </svg>
+  )
+}
+
+function PreviewImageIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="8" cy="9" r="1.5" />
+      <path d="m21 15-5-5L5 20" />
     </svg>
   )
 }
@@ -364,27 +436,6 @@ function GoogleIcon() {
       <path
         fill="#EA4335"
         d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84C6.71 7.31 9.14 5.38 12 5.38Z"
-      />
-    </svg>
-  )
-}
-
-function ImageIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      className="h-5 w-5"
-    >
-      <rect x="3" y="3" width="18" height="18" rx="3" strokeWidth="1.7" />
-      <circle cx="8" cy="8" r="1.5" strokeWidth="1.7" />
-      <path
-        d="m3 17 5-5 4 4 4-6 5 7"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-        strokeLinejoin="round"
       />
     </svg>
   )

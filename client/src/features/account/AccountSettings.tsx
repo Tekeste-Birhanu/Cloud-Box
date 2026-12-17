@@ -133,7 +133,9 @@ export function AccountSettings({ account }: { account: Account }) {
       >
         ‹ <span>My Files</span>
       </button>
-      <h1 className="mt-[5px] text-[28px] font-semibold tracking-[-0.6px] max-[760px]:text-2xl">Account settings</h1>
+      <h1 className="mt-[5px] text-[28px] font-semibold tracking-[-0.6px] max-[760px]:text-2xl">
+        Account settings
+      </h1>
       {(notice || (googleNotice && !googleNoticeDismissed)) && (
         <AutoDismissStatus
           message={notice || googleNotice}
@@ -227,48 +229,50 @@ export function AccountSettings({ account }: { account: Account }) {
           Delete account
         </button>
       </section>
-      {deleteOpen && (
-        <Modal title="Delete your account?" close={() => setDeleteOpen(false)}>
-          <p className="mb-4 text-sm leading-[1.55] text-slate-600 dark:text-neutral-400">
-            This permanently removes your account and all associated files and folders. You cannot
-            undo this action.
-          </p>
-          <button className={driveButton} disabled={busy} onClick={() => void sendDeleteCode()}>
-            {busy ? 'Sending…' : 'Send email code'}
-          </button>
-          <form onSubmit={deleteAccount}>
-            <label className={dialogLabel} htmlFor="delete-code">
-              6-digit email code
-            </label>
-            <input
-              id="delete-code"
-              className={dialogInput}
-              inputMode="numeric"
-              pattern="[0-9]{6}"
-              maxLength={6}
-              required
-              value={code}
-              onChange={(event) => setCode(event.target.value)}
-            />
-            {error && (
-              <AutoDismissStatus
-                message={error}
-                className={`mt-3 ${authError}`}
-                role="alert"
-                onDismiss={() => setError('')}
+      <Modal open={deleteOpen} title="Delete your account?" close={() => setDeleteOpen(false)}>
+        {deleteOpen && (
+          <>
+            <p className="mb-4 text-sm leading-[1.55] text-slate-600 dark:text-neutral-400">
+              This permanently removes your account and all associated files and folders. You cannot
+              undo this action.
+            </p>
+            <button className={driveButton} disabled={busy} onClick={() => void sendDeleteCode()}>
+              {busy ? 'Sending…' : 'Send email code'}
+            </button>
+            <form onSubmit={deleteAccount}>
+              <label className={dialogLabel} htmlFor="delete-code">
+                6-digit email code
+              </label>
+              <input
+                id="delete-code"
+                className={dialogInput}
+                inputMode="numeric"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                required
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
               />
-            )}
-            <div className="mt-[22px] flex justify-end gap-[9px]">
-              <button type="button" className={driveButton} onClick={() => setDeleteOpen(false)}>
-                Cancel
-              </button>
-              <button className={dangerButton} disabled={busy}>
-                {busy ? 'Deleting…' : 'Permanently delete'}
-              </button>
-            </div>
-          </form>
-        </Modal>
-      )}
+              {error && (
+                <AutoDismissStatus
+                  message={error}
+                  className={`mt-3 ${authError}`}
+                  role="alert"
+                  onDismiss={() => setError('')}
+                />
+              )}
+              <div className="mt-[22px] flex justify-end gap-[9px]">
+                <button type="button" className={driveButton} onClick={() => setDeleteOpen(false)}>
+                  Cancel
+                </button>
+                <button className={dangerButton} disabled={busy}>
+                  {busy ? 'Deleting…' : 'Permanently delete'}
+                </button>
+              </div>
+            </form>
+          </>
+        )}
+      </Modal>
     </section>
   )
 }

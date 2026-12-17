@@ -55,18 +55,6 @@
   box-sizing: border-box;
 }
 
-.has-vertical-overflow {
-  scrollbar-gutter: stable;
-}
-
-.hide-scrollbar {
-  scrollbar-width: none;
-}
-
-.hide-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-
 body {
   min-width: 320px;
   min-height: 100vh;
@@ -84,6 +72,99 @@ button:not(:disabled) {
   cursor: pointer;
 }
 
+[data-motion-surface] {
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+  transition:
+    opacity 160ms cubic-bezier(0.2, 0, 0, 1),
+    visibility 0s linear 160ms;
+}
+
+[data-motion-surface][data-open='true'] {
+  opacity: 1;
+  pointer-events: auto;
+  visibility: visible;
+  transition:
+    opacity 160ms cubic-bezier(0.2, 0, 0, 1),
+    visibility 0s;
+}
+
+[data-motion-surface].motion-slow-enter[data-open='true'] {
+  transition:
+    opacity 260ms cubic-bezier(0.2, 0, 0, 1),
+    visibility 0s,
+    max-height 260ms cubic-bezier(0.2, 0, 0, 1),
+    margin-block 260ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+[data-motion-collapse] {
+  max-height: 0;
+  margin-block: 0;
+  overflow: hidden;
+  transition:
+    opacity 160ms cubic-bezier(0.2, 0, 0, 1),
+    visibility 0s linear 160ms,
+    max-height 180ms cubic-bezier(0.2, 0, 0, 1),
+    margin-block 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+[data-motion-collapse][data-open='true'] {
+  max-height: 68px;
+  margin-block: 12px;
+  transition:
+    opacity 160ms cubic-bezier(0.2, 0, 0, 1),
+    visibility 0s,
+    max-height 180ms cubic-bezier(0.2, 0, 0, 1),
+    margin-block 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+[data-motion-panel] {
+  transform: translateY(4px) scale(0.99);
+  transform-origin: top right;
+  transition: transform 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+[data-motion-panel].motion-no-transform {
+  transform: none;
+}
+
+[data-motion-panel].motion-origin-center {
+  transform-origin: center;
+}
+
+[data-motion-panel].motion-origin-left {
+  transform-origin: top left;
+}
+
+[data-motion-panel].motion-origin-bottom-right {
+  transform-origin: bottom right;
+}
+
+[data-motion-surface][data-open='true'] [data-motion-panel] {
+  transform: translateY(0) scale(1);
+}
+
+[data-motion-surface].motion-slow-enter[data-open='true'] [data-motion-panel] {
+  transition-duration: 260ms;
+}
+
+[data-motion-surface][data-open='true'] [data-motion-panel].motion-no-transform {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-delay: 0s !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 *::-webkit-scrollbar-button {
   display: none !important;
   width: 0 !important;
@@ -92,50 +173,20 @@ button:not(:disabled) {
   -webkit-appearance: none;
 }
 
-.folder-destination-list,
-.drive-folder-list,
-.upload-progress-list {
-  scrollbar-width: thin;
-  scrollbar-color: #52525b transparent;
+.motion-status-in {
+  animation: motion-status-in 180ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
-.folder-destination-list.has-vertical-overflow,
-.drive-folder-list.has-vertical-overflow,
-.upload-progress-list.has-vertical-overflow {
-  scrollbar-gutter: stable;
-}
+@keyframes motion-status-in {
+  from {
+    opacity: 0.5;
+    transform: translateY(2px);
+  }
 
-.folder-destination-list::-webkit-scrollbar,
-.drive-folder-list::-webkit-scrollbar,
-.upload-progress-list::-webkit-scrollbar {
-  width: 8px;
-}
-
-.folder-destination-list::-webkit-scrollbar-track,
-.drive-folder-list::-webkit-scrollbar-track,
-.upload-progress-list::-webkit-scrollbar-track {
-  background: transparent;
-  margin-block: 6px;
-}
-
-.folder-destination-list::-webkit-scrollbar-thumb,
-.drive-folder-list::-webkit-scrollbar-thumb,
-.upload-progress-list::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
-  border-radius: 9999px;
-  background: #52525b;
-  background-clip: content-box;
-}
-
-.folder-destination-list::-webkit-scrollbar-thumb:hover,
-.drive-folder-list::-webkit-scrollbar-thumb:hover,
-.upload-progress-list::-webkit-scrollbar-thumb:hover {
-  background: #71717a;
-  background-clip: content-box;
-}
-
-.dark .folder-destination-list {
-  scrollbar-color: #52525b transparent;
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 a:focus-visible,

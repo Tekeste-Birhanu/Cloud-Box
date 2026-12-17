@@ -18,3 +18,6 @@ export const authError =
 
 export const authSuccess =
   'rounded-[7px] bg-emerald-50 px-3 py-[10px] text-[13px] leading-[1.5] text-green-800 dark:bg-emerald-950/40 dark:text-green-200'
+
+export const driveScrollbarClasses =
+  '[scrollbar-width:thin] [scrollbar-color:#52525b_transparent] [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:my-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:border-2 [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:bg-[#52525b] [&::-webkit-scrollbar-thumb]:bg-clip-content [&::-webkit-scrollbar-thumb:hover]:bg-[#71717a] [&::-webkit-scrollbar-thumb:hover]:bg-clip-content'
