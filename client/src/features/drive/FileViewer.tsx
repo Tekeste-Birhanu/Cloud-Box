@@ -391,6 +391,8 @@ function PreviewShell({
   secondaryControls?: ReactNode
   leadingAction?: ReactNode
 }) {
+  const touchStart = useRef<{ x: number; y: number } | null>(null)
+
   return (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#111111]">
       <header
@@ -462,7 +464,36 @@ function PreviewShell({
           </a>
         </div>
       </header>
-      <div className={contentClassName}>{children}</div>
+      <div
+        className={contentClassName}
+        onPointerDown={(event) => {
+          if (event.pointerType !== 'touch') return
+          const target = event.target
+          if (
+            target instanceof Element &&
+            target.closest('button, a, input, audio, video, [contenteditable="true"]')
+          ) {
+            touchStart.current = null
+            return
+          }
+          touchStart.current = { x: event.clientX, y: event.clientY }
+        }}
+        onPointerUp={(event) => {
+          const start = touchStart.current
+          touchStart.current = null
+          if (!start || event.pointerType !== 'touch') return
+          const deltaX = event.clientX - start.x
+          const deltaY = event.clientY - start.y
+          if (Math.abs(deltaX) < 64 || Math.abs(deltaX) < Math.abs(deltaY) * 1.3) return
+          if (deltaX < 0 && index < fileCount - 1) onChange(index + 1)
+          if (deltaX > 0 && index > 0) onChange(index - 1)
+        }}
+        onPointerCancel={() => {
+          touchStart.current = null
+        }}
+      >
+        {children}
+      </div>
     </div>
   )
 }

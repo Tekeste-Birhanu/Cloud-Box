@@ -14,9 +14,16 @@ import {
   renameItem,
   trashItem,
   setQuickAccess,
+  getItemDetails,
 } from './service.js'
 
 export const folderController = {
+  itemDetails: (async (req, res) => {
+    const itemId = parseUuid(req.params.itemId, 'item id')
+    const item = await getItemDetails(req.session.accountId!, itemId)
+    res.json({ item })
+  }) satisfies RequestHandler,
+
   listItems: (async (req, res) => {
     const rawParentId = req.query.parentId
     const parentId = rawParentId === undefined ? null : parseUuid(rawParentId, 'parent id')

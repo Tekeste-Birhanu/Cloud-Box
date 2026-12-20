@@ -29,6 +29,13 @@ export type DriveItem = {
   parentName?: string | null
 }
 
+export type ItemDetails = Pick<DriveItem, 'id' | 'name' | 'kind' | 'createdAt' | 'updatedAt' | 'sizeBytes' | 'mimeType'> & {
+  location: string[]
+  itemCount?: number
+  fileCount?: number
+  folderCount?: number
+}
+
 export type Dialog =
   | { type: 'create' }
   | { type: 'rename'; item: DriveItem }

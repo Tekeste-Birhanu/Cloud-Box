@@ -6,6 +6,8 @@ export function useMotionMounted(open: boolean, duration = 180) {
 
   useEffect(() => {
     if (open) {
+      // Opening must mount the surface before its CSS enter transition can run.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setMounted(true)
       return
     }

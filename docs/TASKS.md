@@ -267,6 +267,8 @@ The plan spans five-six weeks, including planning and implementation. Milestone 
 - [x] Play MP3 files with CloudBox playback controls; retain browser controls for MP4 and WebM.
 - [ ] Verify preview delivery is limited to supported, safely detected file types.
 - [x] Show a useful fallback for files without an in-browser preview.
+- [x] Support horizontal touch swipes between files in the shared preview.
+- [x] Show file metadata and the recursive total of descendant files and folders, plus location, from item actions menus.
 - [x] Provide audio play/pause, seeking, elapsed/duration, and volume controls.
 - [x] Verify audio loading, seeking, volume, end-of-track behavior, and playback errors with a real MP3 on desktop and mobile.
 

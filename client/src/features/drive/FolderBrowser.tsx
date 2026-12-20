@@ -33,7 +33,7 @@ import { FileViewer } from './FileViewer'
 import { UploadDialog, type UploadProgress } from './UploadDialog'
 import { request } from '../../lib/api'
 import { authError, dialogInput, driveButton, driveScrollbarClasses, primaryButton } from '../../lib/ui'
-import type { Dialog, DriveItem, Folder } from '../../types/cloudbox'
+import type { Dialog, DriveItem, Folder, ItemDetails } from '../../types/cloudbox'
 import { DriveActionContext } from './DriveActionContext'
 import { DrivePageHeader, readDriveView, saveDriveView, type DriveView } from './DrivePageHeader'
 import { DriveFileIcon } from './DriveFileIcon'
@@ -87,6 +87,25 @@ function formatFileSize(value: string) {
   if (bytes < 1_000_000) return `${(bytes / 1_000).toFixed(bytes < 10_000 ? 1 : 0)} KB`
   if (bytes < 1_000_000_000) return `${(bytes / 1_000_000).toFixed(bytes < 10_000_000 ? 1 : 0)} MB`
   return `${(bytes / 1_000_000_000).toFixed(1)} GB`
+}
+
+function formatFileType(mimeType: string | null | undefined, name: string) {
+  const knownTypes: Record<string, string> = {
+    'image/jpeg': 'JPEG image',
+    'image/png': 'PNG image',
+    'image/webp': 'WebP image',
+    'application/pdf': 'PDF document',
+    'audio/mpeg': 'MP3 audio',
+    'video/mp4': 'MP4 video',
+    'video/webm': 'WebM video',
+  }
+  if (mimeType && knownTypes[mimeType]) return knownTypes[mimeType]
+  if (mimeType && mimeType !== 'application/octet-stream') return mimeType
+  return name.includes('.') ? `${name.split('.').pop()?.toUpperCase()} file` : 'File'
+}
+
+function getDetailsItemCount(details: ItemDetails) {
+  return details.itemCount ?? (details.fileCount ?? 0) + (details.folderCount ?? 0)
 }
 
 function TypeViewIcon({ name, className }: { name: string; className?: string }) {
@@ -147,6 +166,11 @@ export function FolderBrowser() {
     null,
   )
   const [dialog, setDialog] = useState<Dialog | null>(null)
+  const [detailsState, setDetailsState] = useState<{
+    item: DriveItem
+    details?: ItemDetails
+    error?: string
+  } | null>(null)
   const [uploadOpen, setUploadOpen] = useState(false)
   const [uploadConflict, setUploadConflict] = useState<UploadConflictPrompt | null>(null)
   const [selectedUploadFiles, setSelectedUploadFiles] = useState<File[]>([])
@@ -407,6 +431,30 @@ export function FolderBrowser() {
       setDestinationId('')
       setMoveName('')
       setMoveNameVisible(false)
+    }
+  }
+
+  async function openDetails(item: DriveItem) {
+    setDetailsState({ item })
+    try {
+      const response = await request<{ item: ItemDetails }>(
+        `/api/items/${encodeURIComponent(item.id)}/details`,
+      )
+      setDetailsState((current) =>
+        current?.item.id === item.id ? { item, details: response.item } : current,
+      )
+    } catch (detailsError) {
+      setDetailsState((current) =>
+        current?.item.id === item.id
+          ? {
+              item,
+              error:
+                detailsError instanceof Error
+                  ? detailsError.message
+                  : 'Could not load item details.',
+            }
+          : current,
+      )
     }
   }
 
@@ -916,6 +964,23 @@ export function FolderBrowser() {
                     <ItemActionsMenu
                       itemName={item.name}
                       actions={[
+                        {
+                          label: 'Details',
+                          icon: (
+                            <svg
+                              className="h-5 w-5 shrink-0"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.7"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="9" />
+                              <path d="M12 11v5m0-8h.01" strokeLinecap="round" />
+                            </svg>
+                          ),
+                          onSelect: () => void openDetails(item),
+                        },
                         ...(item.kind === 'FILE'
                           ? [
                               {
@@ -1363,6 +1428,75 @@ export function FolderBrowser() {
               </button>
             </div>
           </>
+        )}
+      </Modal>
+      <Modal
+        open={Boolean(detailsState)}
+        title="Details"
+        close={() => setDetailsState(null)}
+      >
+        {detailsState && (
+          <div className="min-w-0">
+            <h3 className="mb-4 mt-0 break-words text-base font-semibold">
+              {detailsState.item.name}
+            </h3>
+            {detailsState.error ? (
+              <AutoDismissStatus
+                message={detailsState.error}
+                className={authError}
+                role="alert"
+                onDismiss={() => setDetailsState(null)}
+              />
+            ) : !detailsState.details ? (
+              <p className="text-sm text-slate-500 dark:text-neutral-400" role="status">
+                Loading details…
+              </p>
+            ) : (
+              <dl className="m-0 grid grid-cols-[minmax(90px,0.8fr)_minmax(0,1.4fr)] gap-x-4 gap-y-3 text-sm">
+                {detailsState.details.kind === 'FILE' ? (
+                  <>
+                    <dt className="text-slate-500 dark:text-neutral-400">Type</dt>
+                    <dd className="m-0 break-words">
+                      {formatFileType(detailsState.details.mimeType, detailsState.details.name)}
+                    </dd>
+                    <dt className="text-slate-500 dark:text-neutral-400">Size</dt>
+                    <dd className="m-0">
+                      {detailsState.details.sizeBytes
+                        ? formatFileSize(detailsState.details.sizeBytes)
+                        : '0 KB'}
+                    </dd>
+                  </>
+                ) : (
+                  <>
+                    <dt className="text-slate-500 dark:text-neutral-400">Items</dt>
+                    <dd className="m-0">
+                      {getDetailsItemCount(detailsState.details)}{' '}
+                      {getDetailsItemCount(detailsState.details) === 1 ? 'item' : 'items'}
+                    </dd>
+                  </>
+                )}
+                <dt className="text-slate-500 dark:text-neutral-400">Location</dt>
+                <dd className="m-0 break-words">{detailsState.details.location.join(' / ')}</dd>
+                <dt className="text-slate-500 dark:text-neutral-400">Modified</dt>
+                <dd className="m-0">
+                  {new Date(detailsState.details.updatedAt).toLocaleString()}
+                </dd>
+                <dt className="text-slate-500 dark:text-neutral-400">Created</dt>
+                <dd className="m-0">
+                  {new Date(detailsState.details.createdAt).toLocaleString()}
+                </dd>
+              </dl>
+            )}
+            <div className="mt-6 flex justify-end">
+              <button
+                type="button"
+                className={driveButton}
+                onClick={() => setDetailsState(null)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
         )}
       </Modal>
       {trashNotice && (

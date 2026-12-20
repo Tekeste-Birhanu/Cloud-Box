@@ -91,6 +91,60 @@ export async function listFolderItems(accountId: string, parentId: string | null
   }))
 }
 
+export async function getItemDetails(accountId: string, itemId: string) {
+  const item = await prisma.driveItem.findFirst({
+    where: { id: itemId, ownerId: accountId, trashedAt: null },
+    select: {
+      id: true,
+      parentId: true,
+      name: true,
+      kind: true,
+      createdAt: true,
+      updatedAt: true,
+      content: { select: { mimeType: true, sizeBytes: true } },
+    },
+  })
+  if (!item) throw new HttpError(404, 'ITEM_NOT_FOUND', 'This item is no longer available.')
+
+  const ancestors: string[] = []
+  let parentId = item.parentId
+  while (parentId) {
+    const parent = await prisma.driveItem.findFirst({
+      where: { id: parentId, ownerId: accountId, kind: 'FOLDER', trashedAt: null },
+      select: { id: true, parentId: true, name: true },
+    })
+    if (!parent) break
+    ancestors.unshift(parent.name)
+    parentId = parent.parentId
+  }
+
+  let itemCount = 0
+  if (item.kind === 'FOLDER') {
+    let frontier = [item.id]
+    while (frontier.length) {
+      const children = await prisma.driveItem.findMany({
+        where: { ownerId: accountId, parentId: { in: frontier }, trashedAt: null },
+        select: { id: true, kind: true },
+      })
+      const childFolders = children.filter((child) => child.kind === 'FOLDER')
+      itemCount += children.length
+      frontier = childFolders.map((child) => child.id)
+    }
+  }
+
+  return {
+    id: item.id,
+    name: item.name,
+    kind: item.kind,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+    sizeBytes: item.content?.sizeBytes.toString() ?? null,
+    mimeType: item.content?.mimeType ?? null,
+    location: ['My Files', ...ancestors],
+    itemCount,
+  }
+}
+
 export async function setQuickAccess(accountId: string, itemId: string, isFavorite: boolean) {
   const item = await prisma.driveItem.findFirst({ where: { id: itemId, ownerId: accountId, trashedAt: null }, select: { kind: true } })
   if (!item || item.kind !== 'FILE')
