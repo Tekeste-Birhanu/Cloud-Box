@@ -12,6 +12,12 @@ if (
 
 export const sessionSecret = process.env.SESSION_SECRET ?? randomBytes(32).toString('hex')
 
+export const cloudRunOriginSecret =
+  process.env.NODE_ENV === 'production' ? requiredEnv('CLOUD_RUN_ORIGIN_SECRET') : undefined
+if (cloudRunOriginSecret && Buffer.byteLength(cloudRunOriginSecret, 'utf8') < 32) {
+  throw new Error('CLOUD_RUN_ORIGIN_SECRET must contain at least 32 bytes in production')
+}
+
 const configuredAppOrigin = requiredEnv('APP_ORIGIN')
 const parsedAppOrigin = new URL(configuredAppOrigin)
 if (parsedAppOrigin.origin !== configuredAppOrigin) {

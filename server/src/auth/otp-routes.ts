@@ -1,4 +1,3 @@
-import argon2 from 'argon2'
 import { Router } from 'express'
 import { prisma } from '../config/database.js'
 import { HttpError } from '../shared/http-error.js'
@@ -13,6 +12,7 @@ import {
   otpVerifyIpLimiter,
 } from './rate-limit.js'
 import { destroySession, regenerateSession, saveSession } from './session.js'
+import { hashPassword, verifyPassword } from './password-hash.js'
 
 export const otpRouter = Router()
 const genericResetMessage =
@@ -169,7 +169,7 @@ otpRouter.post('/password-reset/complete', async (req, res) => {
       'That code is invalid or has expired. Request a new code and try again.',
     )
 
-  const passwordHash = await argon2.hash(password, { type: argon2.argon2id })
+  const passwordHash = await hashPassword(password)
   const completedAt = new Date()
   // Rotate the anonymous session before upgrading it, while preserving the short-lived grant.
   await regenerateSession(req)
@@ -220,13 +220,13 @@ otpRouter.patch('/password', requireAccount, async (req, res) => {
   })
   if (
     !user?.passwordHash ||
-    !(await argon2.verify(user.passwordHash, currentPassword).catch(() => false))
+    !(await verifyPassword(user.passwordHash, currentPassword))
   ) {
     throw new HttpError(401, 'INVALID_CURRENT_PASSWORD', 'Your current password is incorrect.')
   }
   await prisma.user.update({
     where: { id: accountId },
-    data: { passwordHash: await argon2.hash(newPassword, { type: argon2.argon2id }) },
+    data: { passwordHash: await hashPassword(newPassword) },
   })
   res.json({ message: 'Your password has been changed.' })
 })

@@ -2,7 +2,7 @@ import connectPgSimple from 'connect-pg-simple'
 import express from 'express'
 import session from 'express-session'
 import { sessionPool } from './config/database.js'
-import { sessionSecret } from './config/env.js'
+import { cloudRunOriginSecret, sessionSecret } from './config/env.js'
 import { authRouter } from './auth/routes.js'
 import { otpRouter } from './auth/otp-routes.js'
 import { verifyCsrf } from './auth/middleware.js'
@@ -11,6 +11,7 @@ import { fileRouter } from './files/routes.js'
 import { uploadRouter } from './uploads/routes.js'
 import { maintenanceRouter } from './maintenance/routes.js'
 import { HttpError } from './shared/http-error.js'
+import { CLOUD_ORIGIN_SECRET_HEADER, matchesCloudOriginSecret } from './shared/cloud-origin.js'
 
 const PgSession = connectPgSimple(session)
 const isProduction = process.env.NODE_ENV === 'production'
@@ -45,6 +46,20 @@ app.use(
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok' })
+})
+
+app.use((req, _res, next) => {
+  if (
+    !isProduction ||
+    req.path === '/api/internal/maintenance' ||
+    req.path.startsWith('/api/internal/maintenance/')
+  ) {
+    return next()
+  }
+  if (cloudRunOriginSecret && matchesCloudOriginSecret(cloudRunOriginSecret, req.get(CLOUD_ORIGIN_SECRET_HEADER))) {
+    return next()
+  }
+  return next(new HttpError(403, 'ORIGIN_RESTRICTED', 'This API can only be reached through CloudBox.'))
 })
 
 app.use('/api/internal/maintenance', maintenanceRouter)

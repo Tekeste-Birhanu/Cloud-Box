@@ -61,6 +61,10 @@ docker compose exec api npm run db:migrate:deploy
 
 To add credential-free demo folders, run `npm run db:seed` from `server/`.
 
+## Deployment target
+
+The selected deployment uses Cloudflare Pages for the client and `/api/*` proxy, Cloud Run for the Express API and upload streaming service, Neon Postgres for account and file metadata, and a private Cloudflare R2 bucket for file contents. Production credentials belong in provider secret settings, not in the repository. Deployment and provider-limit verification are still in progress; see [Deployment operations](docs/DEPLOYMENT.md) and [Architecture](docs/ARCHITECTURE.md).
+
 ## Run tests
 
 The server test suite uses the isolated `cloudbox_test` database on port `5434`. Its reset command drops and recreates only that database.

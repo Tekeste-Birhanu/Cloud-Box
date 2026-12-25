@@ -1,6 +1,6 @@
 interface PagesContext {
   request: Request
-  env: { CLOUD_RUN_API_ORIGIN?: string }
+  env: { CLOUD_RUN_API_ORIGIN?: string; CLOUD_RUN_ORIGIN_SECRET?: string }
 }
 
 const hopByHopHeaders = [
@@ -15,7 +15,7 @@ const hopByHopHeaders = [
 ]
 
 export async function onRequest({ request, env }: PagesContext): Promise<Response> {
-  if (!env.CLOUD_RUN_API_ORIGIN) {
+  if (!env.CLOUD_RUN_API_ORIGIN || !env.CLOUD_RUN_ORIGIN_SECRET) {
     return Response.json(
       { error: { code: 'API_UNAVAILABLE', message: 'The API is not configured.' } },
       { status: 503 },
@@ -50,6 +50,7 @@ export async function onRequest({ request, env }: PagesContext): Promise<Respons
   const headers = new Headers(request.headers)
   for (const header of hopByHopHeaders) headers.delete(header)
   headers.delete('host')
+  headers.delete('x-cloudbox-origin-secret')
   const connectingIp = request.headers.get('cf-connecting-ip')
   headers.delete('x-forwarded-for')
   headers.delete('x-forwarded-host')
@@ -57,6 +58,7 @@ export async function onRequest({ request, env }: PagesContext): Promise<Respons
   if (connectingIp) headers.set('x-forwarded-for', connectingIp)
   headers.set('x-forwarded-host', incoming.host)
   headers.set('x-forwarded-proto', incoming.protocol.replace(':', ''))
+  headers.set('x-cloudbox-origin-secret', env.CLOUD_RUN_ORIGIN_SECRET)
   headers.delete('cf-ray')
   headers.set('cache-control', 'no-store')
 

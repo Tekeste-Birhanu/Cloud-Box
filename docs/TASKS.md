@@ -8,7 +8,7 @@
 - Implement tasks in dependency order; follow the listed order when dependencies do not require another sequence.
 - Before coding, review the relevant requirements and design documents under `docs/`, along with applicable repository instructions.
 - If the code changes a product requirement or how the app is designed, update the relevant documentation.
-- Current state: M1–M3 implementation is complete. M4 implementation is in place; its preview-safety verification item remains open. M5 reliability, security, responsive, and deployment verification remains open.
+- Current state: M1–M4 implementation and preview-safety verification are complete. M5 reliability, security, capacity, and deployment verification remains open.
 
 The plan spans five-six weeks, including planning and implementation. Milestone week ranges are estimates; adjust scope if the work no longer fits.
 
@@ -265,7 +265,7 @@ The plan spans five-six weeks, including planning and implementation. Milestone 
 
 - [x] Preview JPG, PNG, WebP, and PDF files.
 - [x] Play MP3 files with CloudBox playback controls; retain browser controls for MP4 and WebM.
-- [ ] Verify preview delivery is limited to supported, safely detected file types.
+- [x] Verify preview delivery is limited to supported, safely detected file types.
 - [x] Show a useful fallback for files without an in-browser preview.
 - [x] Support horizontal touch swipes between files in the shared preview.
 - [x] Show file metadata and the recursive total of descendant files and folders, plus location, from item actions menus.
@@ -287,16 +287,22 @@ The plan spans five-six weeks, including planning and implementation. Milestone 
 
 ### Task 5.1 — Verify security, reliability, and capacity
 
-- [ ] Run automated checks for expected behavior, access control, and failure cases.
-- [ ] Review account privacy, input validation, rate limits, and secret handling.
-- [ ] Verify users cannot access another account's files through any file action.
-- [ ] Verify unsupported uploads are handled safely.
-- [ ] Verify concurrent uploads respect storage limits and abandoned uploads are cleaned up.
-- [ ] Manually check the main journeys and responsive behavior.
+- [x] Run automated checks for expected behavior, access control, and failure cases.
+- [x] Review account privacy, input validation, rate limits, and secret handling.
+- [x] Verify users cannot access another account's files through any file action.
+- [x] Verify unsupported uploads are handled safely.
+- [x] Verify concurrent uploads respect storage limits and abandoned uploads are cleaned up.
+- [x] Manually check the main journeys and responsive behavior.
+
+The full server suite passes: 6 test files and 26 tests, including real Argon2id hashing through WebAssembly, compatibility checks against a native-library hash fixture, and Cloud Run origin-secret checks. The client audit is clean after patch-level dependency updates. The server audit still reports four high-severity advisories in the Prisma 7.10.1 toolchain dependency chain (`effect` and `mysql2`); npm's available Prisma fix is a major upgrade and needs compatibility review.
 
 ### Task 5.2 — Select deployment providers and finalize documentation
 
-- [ ] Select production hosting, database, and private object-storage providers; verify their capacity, transfer limits, and operational requirements.
+- [x] Select production hosting, database, and private object-storage providers: Cloudflare Pages, Cloud Run, Neon Postgres, and private Cloudflare R2 (ADR-12).
+- [x] Record the deployed Pages hostname and production Google OAuth callback URL.
+- [x] Compare the 8 GB project storage cap with R2's 10 GB-month Free allowance; document Neon, Cloud Run, large-upload, and transfer limits.
+- [x] Create the CloudBox Neon project and apply the checked-in Prisma migrations; verify Prisma access through the scoped pooled application role.
+- [ ] Verify measured demo traffic and large uploads against deployed provider limits, and confirm the selected region and expected egress cost.
 - [ ] Verify the deployed object store has public access disabled before serving user files.
 - [ ] Restrict the deployed portfolio demo to the owner and invited reviewers through an access gate; retain normal registration for local development and keep application authentication enabled behind the gate.
 - [ ] Deploy CloudBox and configure Google sign-in and required credentials outside the repository.

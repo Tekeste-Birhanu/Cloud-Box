@@ -1,5 +1,4 @@
 import { randomBytes } from 'node:crypto'
-import argon2 from 'argon2'
 import { Router } from 'express'
 import { prisma } from '../config/database.js'
 import { HttpError } from '../shared/http-error.js'
@@ -8,6 +7,7 @@ import { requireAccount } from './middleware.js'
 import { destroySession, regenerateSession } from './session.js'
 import { beginGoogle, completeGoogle } from './oauth.js'
 import { loginIdentityLimiter, loginIpLimiter } from './rate-limit.js'
+import { hashPassword, verifyPassword } from './password-hash.js'
 
 export const authRouter = Router()
 
@@ -38,7 +38,7 @@ authRouter.post('/register', async (req, res) => {
   ) {
     throw new HttpError(400, 'INVALID_APPEARANCE', 'Choose light or dark appearance.')
   }
-  const passwordHash = await argon2.hash(password, { type: argon2.argon2id })
+  const passwordHash = await hashPassword(password)
   try {
     const { user } = await createAccountWithStarterFolder(prisma, {
       email,
@@ -61,9 +61,7 @@ authRouter.post('/login', loginIdentityLimiter, loginIpLimiter, async (req, res)
     email.length <= 320 && Buffer.byteLength(password, 'utf8') <= 1024
       ? await prisma.user.findUnique({ where: { email } })
       : null
-  const valid = user?.passwordHash
-    ? await argon2.verify(user.passwordHash, password).catch(() => false)
-    : false
+  const valid = user?.passwordHash ? await verifyPassword(user.passwordHash, password) : false
   if (!user || !valid)
     throw new HttpError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.')
   await regenerateSession(req, user.id)
